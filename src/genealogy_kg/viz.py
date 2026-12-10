@@ -19,7 +19,7 @@ cannot drift into two independent layouts.
 
 Nothing here is imported at package import time: ``plotly`` and (through
 ``kg_utils.viz``) ``pyvis`` arrive with the ``viz`` extra, and both entry
-points -- ``cli/cmd_viz.py`` and ``adapter.display()`` -- import this module
+points -- ``cli/cmd_viz.py`` and kg-rag's genealogy adapter ``display()`` -- import this module
 inside the call, so a bare install never pulls either.
 
 Author: Eric G. Suchanek, PhD

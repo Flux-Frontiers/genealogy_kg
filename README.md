@@ -114,7 +114,7 @@ genkg descendants I0001 --repo corpora/entries/samples/bronte   # the Brontë fa
 
 ```bash
 pip install genealogy-kg
-pip install "genealogy-kg[adapter]"   # + kg-rag, for KGRAG federation
+pip install "genealogy-kg[adapter]"   # + kg-rag, to register stores with KGRAG
 pip install "genealogy-kg[viz]"       # + plotly/pyvis, for `genkg viz`
 pip install "genealogy-kg[viz3d]"     # + PyVista/PyQt5, for `genkg quilt`/`viz3d`
 ```
