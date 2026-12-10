@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`GenealogyKG` takes `embedder=`.** A caller that serves several KGs, such
+  as kg-rag, passes the embedder it already holds, and `GenealogyKG` loads no
+  model of its own. Without it, nothing changes: the default model loads on
+  first use.
+
+### Changed
+
+- **Requires kgmodule-utils 0.35.0**, whose `KGModule` takes `embedder=`. The
+  lock also moves kg-rag to 0.24.0.
+
 ## [0.8.0] - 2026-12-09
 
 ### Removed

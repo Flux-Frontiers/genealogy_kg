@@ -72,7 +72,8 @@ dependencies = [
     "ged4py>=0.5.2",
     # 0.32.0: KGModule.stale_sources(), which `genkg status` reports, and
     # pack() omitting snippets from a GEDCOM edited since the build.
-    "kgmodule-utils[semantic,sqlite-vec,mcp]>=0.32.0",
+    # 0.35.0: KGModule takes embedder=, which GenealogyKG passes on.
+    "kgmodule-utils[semantic,sqlite-vec,mcp]>=0.35.0",
 ]
 
 [project.optional-dependencies]

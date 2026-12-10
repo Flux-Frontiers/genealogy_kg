@@ -353,6 +353,17 @@ GenealogyKG store alongside the fleet's other knowledge graphs, and a
 federated query can scope by time using the `occurred_start`/`occurred_end`
 metadata derived from birth, death and marriage dates.
 
+kg-rag opens each store with the one embedder it already holds:
+
+```python
+from kg_utils.embedder import get_embedder
+from genealogy_kg.module import GenealogyKG
+
+kg = GenealogyKG("/path/to/family", embedder=get_embedder())
+```
+
+Without `embedder=`, `GenealogyKG` loads the default model on first use.
+
 ## Storage layout
 
 ```
