@@ -1,38 +1,28 @@
-# Release Notes -- v0.7.0
+# Release Notes -- v0.8.0
 
-> Released: 2026-11-24
+> Released: 2026-12-09
 
-A store now notices when its GEDCOM file changes after the build. `pack()`
-cuts each snippet from the live file by the line numbers recorded at build, so
-an edit that shifts lines, like the submitter scrub in 0.5.0, used to make an
-older store quote the wrong records under the right names. With
-kgmodule-utils 0.32.0 the build records a hash of each GEDCOM, `pack()` leaves
-out the snippets of a file that no longer matches, and `genkg status` says
-which files those are.
+GenealogyKG 0.8.0 removes its own copy of the KGRAG adapter. kg-rag 0.23.0's
+genealogy adapter now carries everything this one had, including the person
+and family counts in `stats()` and the pedigree and network `display()`, and
+it is the one kg-rag has always used.
 
 ## What changed
 
-**`genkg status` reports source drift.** A single store's status adds one
-line: the GEDCOM files are unchanged since the build, or these files changed
-or went missing and the store needs a rebuild, or the store predates the
-hashes and a rebuild turns the check on. Redaction is unchanged: it still
-scans the current file, in the same line coordinates `pack()` serves.
+**`genealogy_kg.adapter` is gone.** Nothing imported it. The `adapter` extra
+stays, because `genkg corpus ingest` registers stores in kg-rag's registry
+and `genkg status` reads registration counts from it.
 
-**Dependencies.** The kgmodule-utils floor is 0.32.0. The lock carries
-kgmodule-utils 0.32.0 and kg-rag 0.19.2 for the `adapter` extra, written with
-Poetry 2.4.3, and a new test fails if a lock would install two versions of a
-package on any platform.
-
-**A new logo.** The Art Techno hourglass: the root person at the center,
-ancestors above in copper and descendants below in gold, on the README, PyPI
-and the docs site.
+**Dependencies.** The lock carries kg-rag 0.23.0 for the `adapter` extra,
+kgmodule-utils 0.34.0, which keeps sentence-transformers below 6, and
+filelock 4.4.2.
 
 ## Upgrading
 
-Rebuild your stores with `genkg build` after upgrading. A store built earlier
-has no hashes: it packs exactly as before, and `genkg status` says no hashes
-are recorded. After a rebuild, editing a GEDCOM without rebuilding leaves its
-records out of `pack()` until you do.
+Nothing to do for the CLI, the MCP server or KGRAG federation. Code that
+imported `genealogy_kg.adapter` should use kg-rag
+(`kg_rag.adapters.make_adapter`), version 0.23.0 or later for the genealogy
+extras. No rebuild is needed.
 
 ---
 

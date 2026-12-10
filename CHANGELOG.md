@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-09
+
 ### Removed
 
 - **`genealogy_kg.adapter`.** kg-rag federates GenealogyKG through its own
@@ -14,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   counts in `stats()` and its pedigree and network `display()`. Nothing
   imported this copy. The `adapter` extra stays: `genkg corpus ingest` and
   `genkg status` use kg-rag's registry.
+
+### Security
+
+- **The lock carries filelock 4.4.2**, clearing 30 Dependabot alerts on
+  filelock, and kgmodule-utils 0.34.0, whose `[semantic]` extra keeps
+  sentence-transformers below 6. The `adapter` extra's lock moves to
+  kg-rag 0.23.0. Floors are unchanged.
 
 ## [0.7.0] - 2026-11-24
 
