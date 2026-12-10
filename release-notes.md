@@ -1,28 +1,26 @@
-# Release Notes -- v0.8.0
+# Release Notes -- v0.9.0
 
-> Released: 2026-12-09
+> Released: 2026-12-10
 
-GenealogyKG 0.8.0 removes its own copy of the KGRAG adapter. kg-rag 0.23.0's
-genealogy adapter now carries everything this one had, including the person
-and family counts in `stats()` and the pedigree and network `display()`, and
-it is the one kg-rag has always used.
+GenealogyKG 0.9.0 lets a caller hand `GenealogyKG` the embedder it already
+holds. kg-rag serves many KGs from one process; with this release it can pass
+its one embedder to GenealogyKG instead of letting each store load its own
+copy of the model.
 
 ## What changed
 
-**`genealogy_kg.adapter` is gone.** Nothing imported it. The `adapter` extra
-stays, because `genkg corpus ingest` registers stores in kg-rag's registry
-and `genkg status` reads registration counts from it.
+**`GenealogyKG` takes `embedder=`.** The new keyword-only argument accepts any
+`kg_utils.embedder.Embedder`. When it is given, queries and builds use it and
+no model loads. When it is left out, nothing changes: the default model loads
+on first use, as before.
 
-**Dependencies.** The lock carries kg-rag 0.23.0 for the `adapter` extra,
-kgmodule-utils 0.34.0, which keeps sentence-transformers below 6, and
-filelock 4.4.2.
+**Dependencies.** Requires kgmodule-utils 0.35.0, whose `KGModule` takes the
+embedder. The lock carries kg-rag 0.24.0 for the `adapter` extra.
 
 ## Upgrading
 
-Nothing to do for the CLI, the MCP server or KGRAG federation. Code that
-imported `genealogy_kg.adapter` should use kg-rag
-(`kg_rag.adapters.make_adapter`), version 0.23.0 or later for the genealogy
-extras. No rebuild is needed.
+Nothing to do. Existing calls, the CLI and the MCP server work unchanged, and
+no rebuild is needed.
 
 ---
 
