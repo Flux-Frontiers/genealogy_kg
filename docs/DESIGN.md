@@ -7,11 +7,11 @@ hierarchy, the living-person filter, Julian dates, the full `analyze()`
 report, snapshots, `install-hooks`, the 2-D pedigree/network views, and the
 organic-growth 3-D quilt/viz3d renderer all work end to end.
 
-`adapter.py`'s `KGKind.GENEALOGY` defect (kg-rag `>=0.15.0` needed;
-`GenealogyKGAdapter.display()` is unreachable via `make_adapter()` in either
-direction) is resolved for the floor and documented as a standing limitation
-for `display()` -- see the Phase 4 notes below and
-`kgrag_priv/FLEET_SWEEP_PLAN.md`.
+The KGRAG adapter lives in kg-rag (`kg_rag/adapters/genealogy_adapter.py`),
+which since kg-rag 0.23.0 carries this repo's person/family `stats()` and
+pedigree/network `display()`. This repo's own copy, `adapter.py`, was removed
+(fleet item 82). `display()` is still reached only from kg-rag's Qt2D view --
+see the Phase 4 notes below.
 
 GenealogyKG turns a GEDCOM file into a KGModule: a SQLite graph of people,
 families, events, places and sources, a sqlite-vec index over prose summaries
@@ -206,8 +206,6 @@ src/genealogy_kg/
   snapshots.py      GenealogySnapshotManager over kg_utils.snapshots
   mcp_server.py     kg_utils.mcp: stats, query, pack, get_node, neighbors, then
                     get_person, ancestors, descendants, family_tree, analyze_genealogy
-  adapter.py        GenealogyKGAdapter for KGRAG (optional extra `adapter`);
-                    display() unreachable via make_adapter(), kept as reference
   viz.py            2-D rendering: pedigree_figure() (plotly), network_html()
                     (the genealogy theme over kg_utils.viz.build_graph_html)
   theme.py          Colours + generation_depths(), shared by viz.py and scene.py,
@@ -428,6 +426,10 @@ ship dead code -- with a note that the per-adapter shape should *not* be the
 template, since only two of its ~75 lines are domain-specific. The design for
 doing it properly (a primitives-only render hook on `KGAdapter`, and an
 entry-point adapter registry) is in `kgrag_priv/FLEET_SWEEP_PLAN.md`.
+
+*Update, 2026-12-09:* kg-rag 0.23.0 took the override after all, so that this
+repo's copy could be deleted without losing it (fleet item 82); `adapter.py`
+is gone from here.
 
 25 new tests (108 total).
 

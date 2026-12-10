@@ -307,7 +307,7 @@ def test_importing_the_package_and_cli_pulls_neither_plotly_nor_pyvis() -> None:
     """A bare install must not need the viz extra to import or run --help.
 
     Phase 4's contract is that ``viz.py`` is reached only from inside
-    ``cmd_viz``'s callback and ``adapter.display()``. A module-scope import
+    ``cmd_viz``'s callback and kg-rag's genealogy adapter ``display()``. A module-scope import
     anywhere on the startup path would break a bare install, and would do it
     silently here because this environment has the extra installed -- hence
     the subprocess and the explicit ``sys.modules`` check.

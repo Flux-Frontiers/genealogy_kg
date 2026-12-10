@@ -11,7 +11,7 @@
 # Quick install (pip)
 # -------------------
 #   pip install -e "."                  core runtime only
-#   pip install -e ".[adapter]"         + kg-rag (for genealogy_kg.adapter)
+#   pip install -e ".[adapter]"         + kg-rag (register stores with KGRAG)
 #   pip install -e ".[viz]"             + plotly/pyvis/streamlit (genkg viz)
 #   pip install -e ".[viz3d]"           + 3-D visualiser and light-field quilts
 #
@@ -76,17 +76,17 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# src/genealogy_kg/adapter.py imports kg_rag at module scope. It is not
-# exported from __init__.py, so the dependency is optional rather than core;
-# the fleet convention is that kg-rag ships its own lazy adapter as well.
-# 0.15.0 is a hard floor, not a preference: it is where `KGKind.GENEALOGY`
-# lands.
+# kg-rag's registry, for `genkg corpus ingest` (register each built store)
+# and `genkg status` (registration counts). corpus.py imports kg_rag inside
+# those calls, so the dependency is optional rather than core. The KGRAG
+# adapter itself lives in kg-rag; this package ships none. The name `adapter`
+# is kept because installs and the CLI's own hints already use it.
 adapter = [
     "kg-rag>=0.17.0",
 ]
 # 2-D family-tree rendering: src/genealogy_kg/viz.py (pyvis network, plotly
-# pedigree chart) and the Streamlit branch of adapter.display(). Imported only
-# inside cli/cmd_viz.py and those entry points, so a bare install never pulls
+# pedigree chart), also drawn by kg-rag's genealogy adapter display(). Imported
+# only inside cli/cmd_viz.py and that call, so a bare install never pulls
 # any of it.
 #
 # pyvis is NOT hand-listed. The renderer is kg_utils.viz.build_graph_html, so

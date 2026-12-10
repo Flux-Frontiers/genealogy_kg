@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **`genealogy_kg.adapter`.** kg-rag federates GenealogyKG through its own
+  adapter, which since kg-rag 0.23.0 carries this one's person and family
+  counts in `stats()` and its pedigree and network `display()`. Nothing
+  imported this copy. The `adapter` extra stays: `genkg corpus ingest` and
+  `genkg status` use kg-rag's registry.
+
 ## [0.7.0] - 2026-11-24
 
 ### Added
