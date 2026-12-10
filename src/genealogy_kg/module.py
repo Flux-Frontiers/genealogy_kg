@@ -14,6 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from kg_utils.embedder import Embedder
 from kg_utils.pipeline import KGModule
 from kg_utils.semantic import DEFAULT_MODEL
 from kg_utils.specs import BuildStats, QueryResult, SnippetPack
@@ -101,6 +102,8 @@ class GenealogyKG(KGModule):
         date or death/burial evidence: ``"keep"`` or ``"redact"``. When
         ``None``, resolved from ``[tool.genealogykg] unknown_birth_policy``;
         unset there redacts the person.
+    :param embedder: An embedder to use in place of loading ``model``; a
+        caller that serves many KGs passes the one it already holds.
     """
 
     _default_dir = ".genealogykg"
@@ -122,8 +125,9 @@ class GenealogyKG(KGModule):
         model: str = DEFAULT_MODEL,
         living_cutoff_years: int | None = None,
         unknown_birth_policy: str | None = None,
+        embedder: Embedder | None = None,
     ) -> None:
-        super().__init__(repo_root, db_path, vectors_path, model=model)
+        super().__init__(repo_root, db_path, vectors_path, model=model, embedder=embedder)
         self.sources = sources
         self.living_cutoff_years = living_cutoff_years
         self.unknown_birth_policy = unknown_birth_policy
