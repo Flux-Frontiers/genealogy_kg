@@ -8,13 +8,20 @@ exercises, see [docs/CORPORA.md](CORPORA.md).
 ## Installation
 
 ```bash
-pip install genealogy-kg                     # core: build, query, pack, lineage, MCP
-pip install "genealogy-kg[adapter]"           # + kg-rag, to register stores with KGRAG
-pip install "genealogy-kg[viz]"               # + plotly/pyvis, for `genkg viz`
-pip install "genealogy-kg[viz3d]"             # + PyVista/PyQt5, for `genkg quilt`/`viz3d`
+uv tool install genealogy-kg                        # the core tool
+uv tool install "genealogy-kg[adapter,viz,viz3d]"   # with every extra
 ```
 
-Extras compose: `pip install "genealogy-kg[adapter,viz,viz3d]"` gets everything.
+`genkg` is a command you run against a family file, so install it once,
+globally. The Claude Code plugin and the MCP configuration below run this
+copy. After a new release, upgrade with `uv tool upgrade genealogy-kg`.
+
+The extras: `adapter` adds kg-rag, to register stores with KGRAG; `viz` adds
+plotly and pyvis, for `genkg viz`; `viz3d` adds PyVista and PyQt5, for
+`genkg quilt` and `genkg viz3d`. Name the extras you want in one command.
+
+To import GenealogyKG as a library in your own project, use
+`pip install genealogy-kg`, which takes the same extras.
 
 ## Building a store
 
@@ -43,6 +50,18 @@ sources = ["family.ged"]
 
 Precedence: `--source` on the command line > `.genealogykg/config.json` from
 the last build > `[tool.genealogykg] sources` in `pyproject.toml`.
+
+`--no-wipe` upserts over the existing graph and deletes nothing. It does a
+full build instead, and says so on stderr, when the privacy settings differ
+from the ones the store was built with, or when the store holds, unredacted,
+a person the build now treats as living. See
+[Living-person privacy](#living-person-privacy).
+
+Every command that reads a store (`query`, `pack`, `ancestors`,
+`descendants`, `analyze`, `viz`, `quilt`, `viz3d`, `export-web`,
+`export-swift` and `snapshot save`) exits with `No graph at ...` in a folder
+that has no `graph.sqlite`, and creates nothing there. `genkg status`
+reports the folder as not built.
 
 `*.ged` is gitignored everywhere except `tests/fixtures/` and
 `corpora/entries/` (see [The curated corpus](#the-curated-corpus) below) --
@@ -178,7 +197,8 @@ Knowledge Press Swift kit reads (`kg_utils.devicepack`):
   with an FTS5 index. `genre` is the line, so the app's scope picker is a
   line picker; `author` is the surname; an event's `title` is its owner and
   its `timestamp` its date. A person's or family's content is the prose
-  summary followed by the GEDCOM record lines. Living people are left out.
+  summary followed by the GEDCOM record lines. Living people are left out,
+  and a family with a living spouse has its summary only.
 - `family.vectors`: the store's own vectors, re-encoded to int8 (`--dtype
   float` keeps them exact). No re-embedding: the store and the app's Core ML
   embedder are both `BAAI/bge-small-en-v1.5`.
@@ -195,10 +215,12 @@ Knowledge Press Swift kit reads (`kg_utils.devicepack`):
   reorders. `golden.json`'s tolerances allow for it.
 
 Both commands require the living-person filter: the store must have been
-built with at least the export's cutoff, and each export scans its own output
-for living people's names before it is moved into place. See "Living-person
-privacy" below. `--force` replaces an earlier export, never a directory that
-is not one.
+built with at least the export's cutoff. The record lines an export quotes
+leave out a note that names a living person, as `pack` does, and each export
+scans its own output for living people's names before it is moved into
+place; a hit, such as an occupation that names a living person, stops the
+export. See "Living-person privacy" below. `--force` replaces an earlier
+export, never a directory that is not one.
 
 ## Analysis and status
 
@@ -259,7 +281,8 @@ with the shared KGRAG registry as `genealogy-<genre>-<slug>`, grouped into
 
 ## Living-person privacy
 
-Before sharing a store, turn on the living-person filter and rebuild:
+The living-person filter is on by default. With nothing configured, a build
+behaves as if `pyproject.toml` said:
 
 ```toml
 [tool.genealogykg]
@@ -268,6 +291,8 @@ living_cutoff_years = 100
 unknown_birth_policy = "redact"
 ```
 
+`living_cutoff_years = 0` turns the filter off, for a private store only.
+
 Anyone with no death or burial record who was born within the last 100
 years is stored as a bare `person` node named `Living`: lineage edges and
 sex are kept so trees still walk through them, but name, dates, events,
@@ -275,15 +300,35 @@ notes and citations are dropped, and the name is withheld from every
 family, spouse and parent mention too. A family with a living spouse keeps
 its members but not its marriage details. `pack()`'s own source-grounding
 is covered too -- no snippet returned by `pack` (CLI or MCP tool) contains a
-line from a redacted person's real GEDCOM record, even when a neighbor's
-context padding would otherwise run into it.
+line from a redacted person's real GEDCOM record or from the `FAM` record of
+a family with a living spouse, even when a neighbor's context padding would
+otherwise run into it.
+
+A note that names a living person is left out whole, wherever it is written:
+on a person, an event, a family, a source, or in a shared `NOTE` record. The
+node summaries that `query` and `get_node` return omit it, and `pack` clips
+its lines, continuation lines included. The whole note goes, not only the
+name, because the rest of it is about that person too. A name counts when it
+appears in full, as `Given Surname` or `Surname, Given`, ignoring case. A
+given name alone, a nickname, a name shorter than four characters, and a
+name that someone who is not living also bears are not matched. Other free
+text, such as a source title or an occupation, is not scanned.
 
 `unknown_birth_policy` controls records with neither a usable birth date
-nor a death/burial record. The default, `"keep"`, preserves historical data
-completeness. The conservative `"redact"` mode withholds those too -- this
-may also hide historical people whose dates are simply incomplete. A death
-or burial record always counts as affirmative evidence that someone is not
-living, regardless of policy.
+nor a death/burial record. The default, `"redact"`, treats them as living --
+this also hides historical people whose dates are incomplete. `"keep"`
+preserves them, at the cost of exposing any living person whose record
+carries no dates. A death or burial record always counts as affirmative
+evidence that someone is not living, regardless of policy.
+
+Redaction happens when the store is built, so rebuild after you change
+either setting and after you upgrade: a store built by 0.9.0 or earlier
+still holds the notes and family line numbers that later builds leave out.
+A build records the two settings in the store. `genkg build --no-wipe`
+compares them: when they differ, when the store records none, or when the
+store holds, unredacted, a person the build now treats as living (an edited
+GEDCOM can cause that), it rebuilds in full, so none of that person's
+events, marriage details or vectors survive.
 
 `pack` reads the GEDCOM file in place at query time, so a `.genealogykg/`
 store built with redaction on can be shared *without* the `.ged` file --
@@ -321,12 +366,58 @@ rather than a stack trace or silently-wrong result:
 | `family_tree` | `xref`, `direction`, `generations` (1-50) | ASCII tree (plain text) |
 | `analyze_genealogy` | -- | Markdown analysis report |
 
-Configure it in an MCP client (e.g. Claude Code's `.mcp.json`):
+### Claude Code plugin
+
+In Claude Code, the `genkg` plugin replaces the `.mcp.json` entry shown under
+"Other MCP clients" below. It starts the server for the open project and adds
+the `genkg` skill.
+
+1. Install the tool globally. The plugin runs it and never installs Python:
+
+    ```bash
+    uv tool install genealogy-kg
+    ```
+
+2. Add the fleet marketplace and install the plugin:
+
+    ```
+    /plugin marketplace add Flux-Frontiers/KGRAG
+    /plugin install genkg@flux-frontiers
+    ```
+
+3. In `/plugin`, turn on auto-update for the `flux-frontiers` marketplace.
+
+Under the plugin, each tool is named `mcp__plugin_genkg_genkg__<tool>`, for
+example `mcp__plugin_genkg_genkg__get_person`, and the skill is
+`genkg:genkg`. Every tool and its parameters are listed in
+[`plugin/skills/genkg/references/tools.md`](https://github.com/Flux-Frontiers/genealogy_kg/blob/main/plugin/skills/genkg/references/tools.md),
+which is generated from the server. Remove any `genkg` entry from the
+project's `.mcp.json`, or Claude Code starts the server twice.
+
+The plugin serves one store: `.genealogykg/` at the root of the open project.
+The server does not start in a project that has no `.genealogykg/graph.sqlite`,
+so run `genkg build --source family.ged` there first. In a clone of this
+repository, the plugin looks for a store at the repository root, not in the
+trees under `corpora/entries/`.
+
+The plugin serves that store as the project built it. The
+`living_cutoff_years` and `unknown_birth_policy` settings in the project's
+`pyproject.toml` at build time decide who is redacted, and the plugin adds no
+filter of its own. See [Living-person privacy](#living-person-privacy).
+
+To regenerate the plugin's files after you change a tool, run
+`genkg mcp --write-plugin plugin` from the repository root;
+`tests/test_plugin.py` fails until you do.
+
+### Other MCP clients
+
+In another MCP client, or in Claude Code without the plugin, add the server by
+hand. For Claude Code, the entry goes in the project's `.mcp.json`:
 
 ```json
 {
   "mcpServers": {
-    "genealogykg": {
+    "genkg": {
       "command": "genkg",
       "args": ["mcp", "--repo", "/path/to/your/repo"]
     }

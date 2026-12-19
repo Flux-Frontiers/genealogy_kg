@@ -73,7 +73,8 @@ dependencies = [
     # 0.32.0: KGModule.stale_sources(), which `genkg status` reports, and
     # pack() omitting snippets from a GEDCOM edited since the build.
     # 0.35.0: KGModule takes embedder=, which GenealogyKG passes on.
-    "kgmodule-utils[semantic,sqlite-vec,mcp]>=0.35.0",
+    # 0.37.0: `genkg mcp --write-plugin`, which generates plugin/.
+    "kgmodule-utils[semantic,sqlite-vec,mcp]>=0.37.0",
 ]
 
 [project.optional-dependencies]
@@ -96,7 +97,7 @@ adapter = [
 # by hand-listing the render stack and never depending on the SDK extra where
 # the code actually lives.
 viz = [
-    "kgmodule-utils[viz]>=0.29.0",
+    "kgmodule-utils[viz]>=0.37.0",
     "plotly>=5.14.0",
     "streamlit>=1.35.0",
 ]
@@ -113,7 +114,7 @@ viz3d = [
     "param>=2.0.0",
     "PyQt5>=5.15.0",
     "pyvistaqt>=0.11.0",
-    "kgmodule-utils[viz3d-render,viz3d-qt]>=0.29.0",
+    "kgmodule-utils[viz3d-render,viz3d-qt]>=0.37.0",
     "quiltwright>=0.17.0",
 ]
 

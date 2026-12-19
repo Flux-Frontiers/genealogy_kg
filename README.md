@@ -63,7 +63,7 @@ The source file is read in place and never copied into the store.
 ## Quick start
 
 ```bash
-pip install genealogy-kg
+uv tool install genealogy-kg        # the genkg command, from any directory
 
 # Build the graph (creates .genealogykg/ in the current directory)
 genkg build --source family.ged
@@ -99,7 +99,8 @@ genkg analyze
 genkg snapshot save
 genkg snapshot list
 
-# MCP server for Claude Code and other MCP clients
+# MCP server for any MCP client (in Claude Code, install the plugin instead;
+# see "Claude Code plugin" below)
 genkg mcp --repo .
 
 # No GEDCOM of your own? Build one of the 97 curated trees shipped in this
@@ -112,12 +113,38 @@ genkg descendants I0001 --repo corpora/entries/samples/bronte   # the Brontë fa
 
 ### From PyPI
 
+`genkg` is a tool: install it once, globally, and run it from any directory.
+The Claude Code plugin runs that copy.
+
 ```bash
-pip install genealogy-kg
-pip install "genealogy-kg[adapter]"   # + kg-rag, to register stores with KGRAG
-pip install "genealogy-kg[viz]"       # + plotly/pyvis, for `genkg viz`
-pip install "genealogy-kg[viz3d]"     # + PyVista/PyQt5, for `genkg quilt`/`viz3d`
+uv tool install genealogy-kg                        # the core tool
+uv tool install "genealogy-kg[adapter,viz,viz3d]"   # with every extra
 ```
+
+The extras: `adapter` adds kg-rag, to register stores with KGRAG; `viz` adds
+plotly and pyvis, for `genkg viz`; `viz3d` adds PyVista and PyQt5, for
+`genkg quilt` and `genkg viz3d`. Name the extras you want in one command.
+
+To import GenealogyKG as a library instead, use `pip install genealogy-kg`,
+which takes the same extras.
+
+### Claude Code plugin
+
+In Claude Code, install the `genkg` plugin instead of editing `.mcp.json`. It
+brings the MCP server and the GenealogyKG skill, and runs the globally
+installed `genkg`:
+
+```
+/plugin marketplace add Flux-Frontiers/KGRAG
+/plugin install genkg@flux-frontiers
+```
+
+Turn on auto-update for the `flux-frontiers` marketplace in `/plugin` to get
+each release. The plugin serves the store of the open project,
+`<project>/.genealogykg/`, as that project built it: the project's
+`[tool.genealogykg]` settings decide who is redacted (see
+[Living people](#living-people)). Details:
+[docs/USAGE.md](docs/USAGE.md#claude-code-plugin).
 
 ### Local development
 
@@ -165,7 +192,17 @@ years is stored as a bare `person` node named `Living`: their lineage
 edges and sex are kept so trees still walk through them, but their name,
 dates, events, notes and citations are dropped, and their name is withheld
 from every family, spouse and parent mention too. A family with a living
-spouse keeps its members but not its marriage details.
+spouse keeps its members but not its marriage details, and `pack` quotes
+none of its `FAM` record.
+
+A note that names a living person is left out whole, wherever it is written:
+on a person, an event, a family, a source, or in a shared `NOTE` record.
+`query`, `get_node` and `pack` return none of it, since the rest of such a
+note is about that person too. A name counts when it appears in full, as
+`Given Surname` or `Surname, Given`, ignoring case. A given name alone, a
+nickname, a name shorter than four characters, and a name that someone who
+is not living also bears are not matched. Other free text, such as a source
+title or an occupation, is not scanned.
 
 `unknown_birth_policy` controls records that have neither a usable birth
 date nor a death/burial record. The default, `"redact"`, treats them as
@@ -177,9 +214,15 @@ as affirmative evidence that the person is not living.
 `pack` never shows a submitter (`SUBM`) record -- the compiler's name,
 address, phone and email -- whether or not the filter is on.
 
-A store built before redaction was the default stays unredacted until it is
-rebuilt. `pack` reads the GEDCOM file in place, so share the `.genealogykg/`
-store without the `.ged` file.
+Redaction happens when the store is built. A store built before redaction
+was the default stays unredacted until it is rebuilt, and a store built by
+0.9.0 or earlier still holds the notes and family line numbers that later
+builds leave out. Rebuild after an upgrade and after any change to the two
+settings. A build records the settings it ran with. `genkg build --no-wipe`
+keeps the existing graph only when those settings are unchanged and the
+store holds, unredacted, nobody the build now treats as living; otherwise it
+rebuilds in full and says so. `pack` reads the GEDCOM file in place, so
+share the `.genealogykg/` store without the `.ged` file.
 
 ### What this repository holds
 
@@ -195,12 +238,15 @@ alive today. Never commit a personal or family GEDCOM.
 `export-web` and `export-swift` never trust the store. Each re-reads the
 GEDCOM under its own cutoff (`--living-cutoff`, default the pyproject value;
 `--unknown-birth` defaults to `redact`) and refuses if the store holds anyone
-that cutoff treats as living under anything but `Living`. After writing, each
-scans its own output for those people's real names and refuses again on a
-hit, so a note in a dead relative's record that names a living child stops
-the export instead of shipping. A name a dead ancestor also bears cannot be
-scanned for, since the ancestor's own page carries it. `--include-living`
-skips both checks, for a private copy only, and is recorded in the output.
+that cutoff treats as living under anything but `Living`. The record lines
+an export quotes leave out what `pack` leaves out: a note that names a
+living person, and the `FAM` record of a family with a living spouse. After
+writing, each scans its own output for those people's real names and refuses
+again on a hit, so an occupation or a source title in a dead relative's
+record that names a living child stops the export instead of shipping. A
+name a dead ancestor also bears cannot be scanned for, since the ancestor's
+own page carries it. `--include-living` skips all of this, for a private
+copy only, and is recorded in the output.
 
 ### Git hook
 

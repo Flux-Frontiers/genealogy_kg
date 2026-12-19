@@ -143,6 +143,15 @@ def test_a_name_split_across_a_page_boundary_is_still_caught(tmp_path: Path) -> 
     assert scan_for_names(tmp_path, {LIVING_NAME: "D"}) == [("family.pack", "D")]
 
 
+def test_export_swift_leaves_out_a_note_whose_name_is_split_across_lines(tmp_path: Path) -> None:
+    split = "1 NOTE Father of Zephyrine\n2 CONC  Vantablack, who was born in 2000."
+    kg = _build(_repo_dir(tmp_path), LIVING_GED.replace("1 NOTE A quiet man.", split), cutoff=100)
+    export_swift(kg, tmp_path / "out", PRIVACY)
+    contents = "\n".join(r["content"] for r in _rows(tmp_path / "out").values())
+    assert "1 NAME Bartholomew /Vantablack/" in contents
+    assert "Zephyrine" not in contents and "who was born in 2000" not in contents
+
+
 def test_export_swift_refuses_an_unredacted_store(tmp_path: Path) -> None:
     kg = _build(_repo_dir(tmp_path), LIVING_GED, cutoff=0)
     with pytest.raises(ExportError, match="not redacted"):

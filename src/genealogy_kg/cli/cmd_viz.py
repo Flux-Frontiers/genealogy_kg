@@ -400,6 +400,7 @@ def viz3d(
     repo_root = Path(repo).resolve()
     xref = _resolve_xref(xref, repo_root)
     db_path = Path(db) if db else None
+    open_kg(repo, db).close()  # the viewer opens the store itself: refuse an unbuilt one here
     try:
         viewer.launch(
             repo_root,

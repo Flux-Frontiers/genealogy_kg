@@ -57,7 +57,7 @@ def status(
 def _print_store_status(repo: str, db: str | None) -> None:
     """Show whether a single store is built, its sources, and node/edge counts."""
     repo_root = Path(repo).resolve()
-    with open_kg(repo, db) as kg:
+    with open_kg(repo, db, must_exist=False) as kg:
         sources = kg.sources if kg.sources is not None else load_sources(repo_root)
         source_line = "Sources: " + (", ".join(str(s) for s in sources) or "(none configured)")
 

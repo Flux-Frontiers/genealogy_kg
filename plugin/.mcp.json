@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "genkg": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/genkg-mcp",
+      "args": [
+        "--repo",
+        "${CLAUDE_PROJECT_DIR}"
+      ]
+    }
+  }
+}

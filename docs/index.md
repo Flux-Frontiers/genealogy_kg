@@ -8,7 +8,7 @@ a Python package, and it federates with the other KGRAG knowledge graphs as
 kind `genealogy`.
 
 ```bash
-pip install genealogy-kg
+uv tool install genealogy-kg
 genkg build --source family.ged
 genkg query "emigrated from Yorkshire"
 genkg descendants I1
@@ -32,7 +32,8 @@ covers driving, the groves and the record reader.
 | Install it and build a first store | [Usage guide](USAGE.md#installation) |
 | Know how living people are protected | [Usage guide](USAGE.md#living-person-privacy) |
 | Try it on a public tree | [Usage guide](USAGE.md#the-curated-corpus) |
-| Connect Claude or another MCP client | [Usage guide](USAGE.md#mcp-server) |
+| Install the Claude Code plugin | [Usage guide](USAGE.md#claude-code-plugin) |
+| Connect another MCP client | [Usage guide](USAGE.md#mcp-server) |
 | See the graph model and the build history | [Design](DESIGN.md) |
 | Find out what each test corpus exercises | [Corpora](CORPORA.md) |
 

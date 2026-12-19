@@ -82,18 +82,33 @@ def cli_normalize_xref(xref: str) -> str:
         raise click.UsageError(str(exc)) from exc
 
 
-def open_kg(repo: str, db: str | None = None, vectors: str | None = None) -> GenealogyKG:
+def open_kg(
+    repo: str, db: str | None = None, vectors: str | None = None, *, must_exist: bool = True
+) -> GenealogyKG:
     """Construct a GenealogyKG for the standard ``--repo``/``--db``/``--vectors``
     options, for use as ``with open_kg(...) as kg:`` so ``close()`` always
     runs -- ``GenealogyKG`` is a context manager via its ``KGModule`` base.
 
+    Reading a store creates its SQLite file, so a command that reads must
+    not get as far as that in a folder that was never built: the empty file
+    it leaves looks like a built store to everything after it.
+
     :param repo: Repository root, matching :data:`repo_option`.
     :param db: SQLite graph path override, or ``None`` for the default.
     :param vectors: sqlite-vec store path override, or ``None`` for the default.
+    :param must_exist: Refuse a store with no graph file. Pass ``False`` only
+        to report on a store that may not be built yet.
     :return: A new, unopened ``GenealogyKG`` instance.
+    :raises click.ClickException: If ``must_exist`` and there is no graph file.
     """
-    return GenealogyKG(
+    kg = GenealogyKG(
         repo_root=Path(repo).resolve(),
         db_path=Path(db) if db else None,
         vectors_path=Path(vectors) if vectors else None,
     )
+    if must_exist and not kg.db_path.exists():
+        raise click.ClickException(
+            f"No graph at {kg.db_path}. Build it first with "
+            "'genkg build --source <file.ged>', or point --repo/--db at a built store."
+        )
+    return kg

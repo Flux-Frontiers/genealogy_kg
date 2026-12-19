@@ -12,7 +12,13 @@ from __future__ import annotations
 import click
 
 from genealogy_kg.cli.group import cli
-from genealogy_kg.cli.options import db_option, generations_option, open_kg, repo_option
+from genealogy_kg.cli.options import (
+    cli_normalize_xref,
+    db_option,
+    generations_option,
+    open_kg,
+    repo_option,
+)
 
 
 @cli.command("ancestors")
@@ -22,6 +28,7 @@ from genealogy_kg.cli.options import db_option, generations_option, open_kg, rep
 @generations_option
 def ancestors(xref: str, repo: str, db: str | None, generations: int) -> None:
     """Print an ASCII tree of a person's ancestors (xref such as I7)."""
+    xref = cli_normalize_xref(xref)  # a bad argument is reported before a missing store
     try:
         with open_kg(repo, db) as kg:
             tree = kg.tree(xref, direction="ancestors", generations=generations)
@@ -37,6 +44,7 @@ def ancestors(xref: str, repo: str, db: str | None, generations: int) -> None:
 @generations_option
 def descendants(xref: str, repo: str, db: str | None, generations: int) -> None:
     """Print an ASCII tree of a person's descendants (xref such as I1)."""
+    xref = cli_normalize_xref(xref)  # a bad argument is reported before a missing store
     try:
         with open_kg(repo, db) as kg:
             tree = kg.tree(xref, direction="descendants", generations=generations)

@@ -39,6 +39,7 @@ EVENT_TAGS: tuple[str, ...] = (
 )
 
 _LINE_END_RE = re.compile(rb"\r\n|\r|\n")
+_LEVEL_RE = re.compile(rb"\s*(\d+)")
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
 
@@ -103,6 +104,7 @@ class GedcomFile:
         self._fh: BinaryIO | None = None
         self._reader: GedcomReader | None = None
         self._line_starts: list[int] | None = None
+        self._levels: list[int | None] | None = None
 
     def __enter__(self) -> GedcomFile:
         # Hand GedcomReader an in-memory copy with trailing blank lines
@@ -160,6 +162,32 @@ class GedcomFile:
         self._ensure_line_starts()
         assert self._line_starts is not None
         return bisect.bisect_right(self._line_starts, offset)
+
+    def structure_span(self, offset: int) -> tuple[int, int]:
+        """Return the line span of the structure that starts at a byte offset.
+
+        A structure is its own line plus every following line of a deeper
+        level: its ``CONT``/``CONC`` continuation lines, which ged4py merges
+        into the value and gives no sub-record, and its sub-records.
+
+        :param offset: Byte offset of the structure's first line, such as a
+            sub-record's ``.offset``.
+        :return: ``(lineno, end_lineno)``, 1-based and inclusive.
+        """
+        start = self.line_of(offset)
+        assert self._line_starts is not None
+        if self._levels is None:
+            data = self.path.read_bytes()
+            matches = (_LEVEL_RE.match(data, pos) for pos in self._line_starts)
+            self._levels = [int(m.group(1)) if m else None for m in matches]
+        levels = self._levels
+        own = levels[start - 1]
+        end = start
+        if own is not None:
+            # A line with no level (blank) belongs to whatever it sits inside.
+            while end < len(levels) and ((nxt := levels[end]) is None or nxt > own):
+                end += 1
+        return start, end
 
     def spans(self) -> dict[str, RecordSpan]:
         """Return the line span of every level-0 record, keyed by xref.
