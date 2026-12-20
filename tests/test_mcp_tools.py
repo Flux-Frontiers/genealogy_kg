@@ -290,17 +290,19 @@ def test_canonical_tools_then_the_extras(tmp_path: Path) -> None:
     assert not {"query_genealogy", "pack_genealogy", "graph_stats"} & set(names)
 
 
-def test_an_unbuilt_repo_is_refused_not_served_empty(tmp_path: Path) -> None:
-    async def run() -> None:
-        async with create_connected_server_and_client_session(build_server(tmp_path)):
-            pass
+def test_an_unbuilt_repo_starts_and_each_call_reports_it(tmp_path: Path) -> None:
+    """The server starts in any folder; a missing graph is the call's error."""
 
-    with pytest.raises(BaseException) as info:
-        anyio.run(run)
-    assert "no graph at" in repr(info.value) or any(
-        "no graph at" in str(e) for e in getattr(info.value, "exceptions", ())
-    )
-    assert not (tmp_path / ".genealogykg" / "graph.sqlite").exists()
+    async def calls():
+        async with create_connected_server_and_client_session(build_server(tmp_path)) as client:
+            listed = await client.list_tools()
+            return listed, await client.call_tool("stats", {})
+
+    listed, result = anyio.run(calls)
+    assert listed.tools
+    assert result.isError
+    assert "no graph at" in result.content[0].text
+    assert not (tmp_path / ".genealogykg").exists()
 
 
 def test_manifest_answers_without_a_graph_and_creates_nothing(tmp_path: Path) -> None:
