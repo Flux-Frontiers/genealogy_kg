@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-19
+
 ### Added
 
 - **The `genkg` Claude Code plugin**, in `plugin/`: the hand-written skill
@@ -30,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The README quick-start and `docs/USAGE.md` install `genkg` as a global
   tool** with `uv tool install genealogy-kg`, the copy the Claude Code
   plugin runs. `pip install genealogy-kg` stays as the path for library use.
+- **The lock carries kg-rag 0.26.0** for the `adapter` extra, up from 0.25.0.
 
 ### Fixed
 
