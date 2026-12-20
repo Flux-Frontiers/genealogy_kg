@@ -11,6 +11,8 @@ License: Elastic 2.0
 
 from __future__ import annotations
 
+import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,7 @@ from kg_utils.embedder import Embedder
 from kg_utils.pipeline import KGModule
 from kg_utils.semantic import DEFAULT_MODEL
 from kg_utils.specs import BuildStats, QueryResult, SnippetPack
+from kg_utils.store import GraphStore
 from kg_utils.validation import bounded_int
 
 from genealogy_kg.analysis import analyze_graph, render_report
@@ -27,7 +30,8 @@ from genealogy_kg.config import (
     load_unknown_birth_policy,
     save_sources,
 )
-from genealogy_kg.extractor import EDGE_KINDS, GedcomExtractor
+from genealogy_kg.extractor import EDGE_KINDS, LIVING_NAME, GedcomExtractor, _xref
+from genealogy_kg.gedcom import GedcomFile
 from genealogy_kg.lineage import FamilyTree, ascii_tree
 from genealogy_kg.lineage import ancestors as _walk_ancestors
 from genealogy_kg.lineage import descendants as _walk_descendants
@@ -47,18 +51,25 @@ DEFAULT_GENEALOGY_RELS: tuple[str, ...] = tuple(
     r for r in EDGE_KINDS if r not in ("CITES", "WITHIN")
 )
 
+#: Holds what a build was run with, in the graph's own SQLite file. A wipe
+#: clears nodes and edges only, so the row lasts until the next build.
+_BUILD_TABLE_SQL = (
+    "CREATE TABLE IF NOT EXISTS genealogy_build (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+)
+
 
 def _redact_snippet_overlaps(
     pack: SnippetPack, private_spans: dict[str, dict[str, tuple[int, int]]]
 ) -> SnippetPack:
-    """Strip any line inside a private record from every snippet.
+    """Strip every private line from every snippet.
 
-    A snippet's own node is never a private record -- ``_living_person``
-    omits a redacted person's span and submitter records get no node, so
-    ``pack()`` cannot ground one directly. This closes the other path: a
-    legitimate neighbor's context-padded window can run past its own record
-    into the next one in the file, which may be a living person redacted
-    everywhere else or the file's submitter.
+    A snippet's own node is never a private record -- a redacted person and
+    a family with a living spouse carry no span, and submitter records get
+    no node, so ``pack()`` cannot ground one directly. This closes the other
+    paths: a legitimate neighbor's context-padded window can run past its
+    own record into the next one in the file, which may be one of those
+    records, and a record that is not private can hold a note that names a
+    living person.
 
     :param pack: The result from ``super().pack()``.
     :param private_spans: From :meth:`~genealogy_kg.extractor.GedcomExtractor.private_spans`.
@@ -81,6 +92,21 @@ def _redact_snippet_overlaps(
         if len(kept) != len(lines):
             snippet["text"] = "\n".join(kept)
     return pack
+
+
+def _privacy_settings(extractor: GedcomExtractor) -> str:
+    """Return an extractor's privacy settings in the form a build records them.
+
+    :param extractor: The extractor a build runs with.
+    :return: The living cutoff and unknown-birth policy, as JSON.
+    """
+    return json.dumps(
+        {
+            "living_cutoff_years": extractor.living_cutoff_years,
+            "unknown_birth_policy": extractor.unknown_birth_policy,
+        },
+        sort_keys=True,
+    )
 
 
 class GenealogyKG(KGModule):
@@ -155,6 +181,92 @@ class GenealogyKG(KGModule):
         if self.sources:
             save_sources(self.repo_root, self.sources)
         return super().build(wipe=wipe)
+
+    def build_graph(self, *, wipe: bool = False) -> BuildStats:
+        """Extract and write the graph, wiping it first if privacy needs that.
+
+        ``wipe=False`` upserts over the existing graph and deletes nothing,
+        so whatever an earlier build wrote about a person this build treats
+        as living -- event nodes, ``HAS_EVENT`` edges, a marriage event,
+        vectors -- would survive it. The build is done in full instead, and
+        says so on stderr, in two cases: the privacy settings differ from the
+        ones the store records (or it records none), or the store holds such
+        a person, or the marriage of one, unredacted
+        (:meth:`unredacted_living`), which an edited GEDCOM can cause under
+        unchanged settings.
+
+        :param wipe: Clear existing data before writing.
+        :return: :class:`~kg_utils.specs.BuildStats`.
+        """
+        if not wipe and self.db_path.exists():
+            extractor = self.make_extractor()
+            reason = None
+            if self._recorded_privacy() != _privacy_settings(extractor):
+                reason = "the store does not record the current privacy settings"
+            elif self.unredacted_living(extractor):
+                reason = "the store holds people this build treats as living"
+            if reason:
+                print(
+                    f"genkg: {reason}; doing a full rebuild instead of keeping the existing graph.",
+                    file=sys.stderr,
+                )
+                wipe = True
+        return super().build_graph(wipe=wipe)
+
+    def _post_build_hook(self, store: GraphStore) -> None:
+        """Record the privacy settings this build ran with, for :meth:`build_graph`.
+
+        :param store: The store just written to.
+        """
+        store.con.execute(_BUILD_TABLE_SQL)
+        store.con.execute(
+            "INSERT OR REPLACE INTO genealogy_build (key, value) VALUES ('privacy', ?)",
+            (_privacy_settings(self.make_extractor()),),
+        )
+        store.con.commit()
+
+    def _recorded_privacy(self) -> str | None:
+        """Return the privacy settings the store's last build recorded.
+
+        :return: The recorded :func:`_privacy_settings`, or ``None`` for a
+            store built before they were recorded.
+        """
+        self.store.con.execute(_BUILD_TABLE_SQL)
+        row = self.store.con.execute(
+            "SELECT value FROM genealogy_build WHERE key = 'privacy'"
+        ).fetchone()
+        return row[0] if row else None
+
+    def unredacted_living(self, extractor: GedcomExtractor) -> list[str]:
+        """Return the stored nodes that hold what *extractor* withholds about the living.
+
+        :param extractor: The extractor whose privacy settings decide who is
+            living.
+        :return: The node id of every person *extractor* treats as living
+            that the store holds under anything but the bare ``Living``
+            placeholder, and of every family with a living spouse that the
+            store holds with a marriage event.
+        """
+        unredacted: list[str] = []
+        for source in extractor.sources:
+            with GedcomFile(extractor.repo_path / source) as gedcom:
+                for ind in gedcom.records("INDI"):
+                    if not extractor.is_living(ind):
+                        continue
+                    node_id = f"person:{_xref(ind)}"
+                    node = self.store.node(node_id)
+                    if node is not None and (
+                        node["name"] != LIVING_NAME
+                        or self.store.edges_from(node_id, rel="HAS_EVENT")
+                    ):
+                        unredacted.append(node_id)
+                for fam in gedcom.records("FAM"):
+                    node_id = f"family:{_xref(fam)}"
+                    if extractor.has_living_spouse(fam) and self.store.edges_from(
+                        node_id, rel="HAS_EVENT"
+                    ):
+                        unredacted.append(node_id)
+        return unredacted
 
     def make_extractor(self) -> GedcomExtractor:
         """Return the GEDCOM extractor for the configured sources.
@@ -234,8 +346,9 @@ class GenealogyKG(KGModule):
             SDK default.
         :return: :class:`~kg_utils.specs.SnippetPack`. No returned snippet
             contains a line from a submitter record, or, when living-person
-            redaction is on, from a redacted person's real GEDCOM record --
-            see :func:`_redact_snippet_overlaps`.
+            redaction is on, from a redacted person's real GEDCOM record, the
+            record of a family with a living spouse, or a note that names a
+            living person -- see :func:`_redact_snippet_overlaps`.
         :raises ValueError: If ``q``, ``k``, ``hop``, or ``max_nodes`` is out
             of bounds.
         :raises RuntimeError: If living-person redaction is on but no

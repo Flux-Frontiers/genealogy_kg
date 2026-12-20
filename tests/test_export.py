@@ -262,8 +262,42 @@ def test_export_carries_no_living_name(tmp_path: Path) -> None:
     assert page["summary"] is None and page["events"] == [] and page["record"] is None
 
 
-def test_export_refuses_a_note_naming_a_living_person(tmp_path: Path) -> None:
+def test_export_leaves_out_a_note_naming_a_living_person(tmp_path: Path) -> None:
     ged = LIVING_GED.replace("1 NOTE A quiet man.", f"1 NOTE Father of {LIVING_NAME}.")
+    kg = _build(_repo_dir(tmp_path), ged, cutoff=100)
+    export_web(kg, tmp_path / "out", PRIVACY)
+    text = _all_text(tmp_path / "out")
+    assert "Zephyrine" not in text and "Father of" not in text
+    page = json.loads((tmp_path / "out" / "people" / "C.json").read_text())
+    assert "1 NAME Bartholomew /Vantablack/" in page["record"]["lines"]
+    assert not any("NOTE" in line for line in page["record"]["lines"])
+
+
+def test_export_leaves_out_a_note_whose_name_is_split_across_lines(tmp_path: Path) -> None:
+    # The name is on no single line of the record, so the scan of the written
+    # files cannot see it: the note has to be clipped before it is written.
+    split = (
+        "1 NOTE Father of Zephyrine\n2 CONC  Vantablack, who was born in 2000.\n2 CONT She sails."
+    )
+    ged = LIVING_GED.replace("1 NOTE A quiet man.", split)
+    kg = _build(_repo_dir(tmp_path), ged, cutoff=100)
+    export_web(kg, tmp_path / "out", PRIVACY)
+    text = _all_text(tmp_path / "out")
+    assert "Zephyrine" not in text
+    assert "who was born in 2000" not in text and "She sails" not in text
+
+
+def test_export_keeps_a_note_that_names_nobody_living(tmp_path: Path) -> None:
+    kg = _build(_repo_dir(tmp_path), LIVING_GED, cutoff=100)
+    export_web(kg, tmp_path / "out", PRIVACY)
+    page = json.loads((tmp_path / "out" / "people" / "C.json").read_text())
+    assert "1 NOTE A quiet man." in page["record"]["lines"]
+    assert "A quiet man." in page["summary"]
+
+
+def test_export_refuses_other_text_naming_a_living_person(tmp_path: Path) -> None:
+    # Only notes are filtered; the scan of the output is what stops the rest.
+    ged = LIVING_GED.replace("1 NOTE A quiet man.", f"1 OCCU Clerk to {LIVING_NAME}")
     kg = _build(_repo_dir(tmp_path), ged, cutoff=100)
     # Named by xref and file, so the record to fix can be found; never by name.
     with pytest.raises(ExportError, match=r"living person D's name appears in people/C\.json"):

@@ -28,6 +28,16 @@ def _snapshots_dir(repo: str) -> Path:
     return Path(repo).resolve() / ".genealogykg" / "snapshots"
 
 
+def _saved(repo: str) -> SnapshotManager | None:
+    """Return the manager for a repo's snapshots, or ``None`` when it has none.
+
+    ``SnapshotManager`` creates its directory, which a command that only
+    reads must not do.
+    """
+    directory = _snapshots_dir(repo)
+    return SnapshotManager(directory) if directory.is_dir() else None
+
+
 @cli.group("snapshot")
 def snapshot() -> None:
     """Manage point-in-time metric snapshots of the graph."""
@@ -65,8 +75,6 @@ def save(
     right answer for a family tree that has no release tag.
     """
     with open_kg(repo, db) as kg:
-        if not kg.db_path.exists():
-            raise click.ClickException(f"No store at {kg.db_path}. Run 'genkg build' first.")
         stats = kg.stats()
         analysis = kg.analysis()
 
@@ -103,7 +111,8 @@ def save(
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON.")
 def list_(repo: str, limit: int | None, branch: str | None, as_json: bool) -> None:
     """List snapshots, newest first."""
-    snaps = SnapshotManager(_snapshots_dir(repo)).list_snapshots(limit=limit, branch=branch)
+    mgr = _saved(repo)
+    snaps = mgr.list_snapshots(limit=limit, branch=branch) if mgr else []
     if as_json:
         click.echo(json.dumps(snaps, indent=2))
         return
@@ -133,7 +142,8 @@ def list_(repo: str, limit: int | None, branch: str | None, as_json: bool) -> No
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON.")
 def show(key: str, repo: str, as_json: bool) -> None:
     """Show one snapshot by key (tree hash, or a unique prefix)."""
-    snap = SnapshotManager(_snapshots_dir(repo)).load_snapshot(key)
+    mgr = _saved(repo)
+    snap = mgr.load_snapshot(key) if mgr else None
     if snap is None:
         raise click.ClickException(f"Snapshot not found: {key}")
     if as_json:
@@ -168,7 +178,10 @@ def show(key: str, repo: str, as_json: bool) -> None:
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON.")
 def diff(key_a: str, key_b: str, repo: str, as_json: bool) -> None:
     """Compare two snapshots (B minus A)."""
-    result = SnapshotManager(_snapshots_dir(repo)).diff_snapshots(key_a, key_b)
+    mgr = _saved(repo)
+    if mgr is None:
+        raise click.ClickException(f"Snapshot not found: {key_a}")
+    result = mgr.diff_snapshots(key_a, key_b)
     if "error" in result:
         raise click.ClickException(result["error"])
     if as_json:

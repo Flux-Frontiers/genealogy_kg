@@ -59,6 +59,7 @@ def test_open_kg_repeated_cycles_leave_no_lingering_handle(corpus_root: Path) ->
 
 
 def test_open_kg_resolves_repo_db_vectors(corpus_root: Path) -> None:
-    with open_kg(str(corpus_root), db=None, vectors=None) as kg:
+    # Nothing is built here, and open_kg() refuses that unless told otherwise.
+    with open_kg(str(corpus_root), db=None, vectors=None, must_exist=False) as kg:
         assert kg.repo_root == corpus_root.resolve()
         assert kg.db_path == corpus_root / ".genealogykg" / "graph.sqlite"

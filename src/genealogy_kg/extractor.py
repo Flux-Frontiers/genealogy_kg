@@ -18,7 +18,9 @@ Living-person redaction (``living_cutoff_years``): a person with no death or
 burial record whose birth (or baptism/christening) falls within that many
 years of today is emitted as a bare ``person`` node named ``Living`` -- no
 name, dates, events, notes or citations -- and their name is withheld from
-every other node's prose too. ``unknown_birth_policy="redact"`` also redacts
+every other node's prose too: a note that names them is left out whole, and a
+family they are a spouse in keeps its members but no marriage details and no
+line span. ``unknown_birth_policy="redact"`` also redacts
 people with no usable birth date and no death/burial evidence. Off unless
 configured here; ``GenealogyKG`` turns both on by default (see
 :mod:`genealogy_kg.config`).
@@ -29,10 +31,12 @@ License: Elastic 2.0
 
 from __future__ import annotations
 
-from collections.abc import Generator, Iterator
+import re
+from collections.abc import Generator, Iterable, Iterator
 from datetime import date
+from functools import cached_property
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from ged4py.date import DateValueTypes
 from kg_utils.extractor import KGExtractor
@@ -58,6 +62,12 @@ LIVING_NAME = "Living"
 
 #: Level-0 records naming the file's submitter, never shown by ``pack()``.
 SUBMITTER_TAGS: frozenset[str] = frozenset({"SUBM"})
+
+_WORD_RE = re.compile(r"\w+")
+
+#: Names shorter than this are not scanned for: a three-letter name matches
+#: inside ordinary words and would refuse every export.
+MIN_SCANNED_NAME: Final[int] = 4
 
 _EVENT_LABELS: dict[str, str] = {
     "BIRT": "Birth",
@@ -101,6 +111,31 @@ def _first_event(rec: Any, tags: tuple[str, ...]) -> Any | None:
         if ev is not None:
             return ev
     return None
+
+
+def name_forms(ind: Any) -> list[str]:
+    """Return the forms of a person's name that free text could contain.
+
+    :param ind: A ged4py ``INDI`` record.
+    :return: The formatted name, ``"Surname, Given"`` and ``"Given Surname"``,
+        less any form shorter than :data:`MIN_SCANNED_NAME`.
+    """
+    full = ind.name.format()
+    surname = ind.name.surname or ""
+    given = ind.name.given or ""
+    forms = {full, f"{surname}, {given}".strip(", "), f"{given} {surname}".strip()}
+    return [f for f in forms if len(f) >= MIN_SCANNED_NAME]
+
+
+def name_pattern(names: Iterable[str]) -> re.Pattern[str]:
+    """Compile the pattern that finds any of *names* as whole words, ignoring case.
+
+    :param names: The names to find.
+    :return: The pattern. With no names, it matches nothing.
+    """
+    alternatives = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    found = rf"(?<!\w)(?:{alternatives})(?!\w)" if alternatives else r"(?!)"
+    return re.compile(found, re.IGNORECASE)
 
 
 def place_hierarchy(place: str) -> list[str]:
@@ -173,19 +208,123 @@ class GedcomExtractor(KGExtractor):
         """Return a person's formatted name, or ``LIVING_NAME`` when redacted."""
         return LIVING_NAME if self.is_living(ind) else ind.name.format()
 
+    def has_living_spouse(self, fam: Any) -> bool:
+        """Return whether a family's husband or wife is redacted as living.
+
+        Such a family keeps its structure, but its record is private: the
+        ``MARR`` date and place are facts about a living person.
+
+        :param fam: A ged4py ``FAM`` record.
+        :return: ``True`` when either spouse :meth:`is_living`.
+        """
+        return any(self.is_living(s) for s in (fam.sub_tag("HUSB"), fam.sub_tag("WIFE")) if s)
+
+    @cached_property
+    def living_names(self) -> dict[str, str]:
+        """The real names of everyone redacted as living, across every source.
+
+        A name someone not living also bears is left out: a living namesake
+        of an ancestor cannot be told apart by name, and the ancestor's own
+        record must carry it.
+
+        :return: Each :func:`name_forms` form mapped to its bearer's xref.
+            Empty when redaction is off.
+        """
+        names: dict[str, str] = {}
+        shared: set[str] = set()
+        if self._living_after_year is None:
+            return names
+        for source in self.sources:
+            with GedcomFile(self.repo_path / source) as gedcom:
+                for ind in gedcom.records("INDI"):
+                    if self.is_living(ind):
+                        names.update(dict.fromkeys(name_forms(ind), _xref(ind)))
+                    else:
+                        shared.update(f.casefold() for f in name_forms(ind))
+        return {n: xref for n, xref in names.items() if n.casefold() not in shared}
+
+    @cached_property
+    def _living_patterns(
+        self,
+    ) -> tuple[re.Pattern[str], re.Pattern[str], dict[str, re.Pattern[str]]]:
+        """The patterns :meth:`names_living_person` scans with.
+
+        :return: :func:`name_pattern` over every one of :attr:`living_names`;
+            over the names that are not ASCII; and, per lower-cased word,
+            over the ASCII names it is the longest word of.
+        """
+        names = self.living_names
+        by_word: dict[str, list[str]] = {}
+        for name in filter(str.isascii, names):
+            words = _WORD_RE.findall(name.lower())
+            by_word.setdefault(max(words, key=len) if words else "", []).append(name)
+        return (
+            name_pattern(names),
+            name_pattern(name for name in names if not name.isascii()),
+            {word: name_pattern(group) for word, group in by_word.items()},
+        )
+
+    def names_living_person(self, text: Any) -> bool:
+        """Return whether free text names someone redacted as living.
+
+        A note that does is withheld whole, since the rest of it is about
+        that person too. Runs of whitespace are folded first, so a name
+        broken across a ``CONT`` line still matches.
+
+        The answer is that of :func:`name_pattern` over every living name.
+        An ASCII text is scanned only for the names it could hold, which
+        keeps a large file fast: an ASCII name matches ASCII text only if
+        its longest word is one of the text's words, lower-cased. Outside
+        ASCII, ``re.IGNORECASE`` and ``str.lower()`` disagree (dotless i), so
+        such a text gets the full pattern, as do the names that are not
+        ASCII.
+
+        :param text: A ``NOTE`` value, or ``None``.
+        :return: ``True`` when *text* holds one of :attr:`living_names`.
+        """
+        if not text or not self.living_names:
+            return False
+        whole, not_ascii, by_word = self._living_patterns
+        folded = " ".join(str(text).split())
+        if not folded.isascii():
+            return bool(whole.search(folded))
+        words = set(_WORD_RE.findall(folded.lower())) | {""}
+        return bool(not_ascii.search(folded)) or any(
+            by_word[word].search(folded) for word in words & by_word.keys()
+        )
+
+    def _private_note_spans(self, rec: Any, gedcom: GedcomFile) -> Iterator[tuple[int, int]]:
+        """Yield the line span of every note under *rec* that names a living person.
+
+        :param rec: A ged4py record or sub-record.
+        :param gedcom: The open file *rec* came from.
+        :return: ``(lineno, end_lineno)`` per note, continuation lines included.
+        """
+        for sub in rec.sub_records:
+            if sub.tag == "NOTE" and self.names_living_person(sub.value):
+                yield gedcom.structure_span(sub.offset)
+            else:
+                yield from self._private_note_spans(sub, gedcom)
+
     def private_spans(self) -> dict[str, dict[str, tuple[int, int]]]:
-        """Return the line span of every record ``pack()`` must never show, by source file.
+        """Return every line span ``pack()`` must never show, by source file.
 
-        Two kinds of record are private:
+        Four kinds of line are private:
 
-        - A living-redacted person. :meth:`_living_person` deliberately omits
-          the real span from the graph so a query against a redacted person
-          cannot ground a snippet back to their record. But ``pack()``'s
-          context padding is computed per *node*, and a legitimate neighbor's
-          padded window can still run past its own record into the next one
-          in the file -- if that neighbor is a redacted living person, their
-          real record leaks through a snippet that "belongs" to someone else
-          entirely.
+        - A living-redacted person's record. :meth:`_living_person`
+          deliberately omits the real span from the graph so a query against
+          a redacted person cannot ground a snippet back to their record. But
+          ``pack()``'s context padding is computed per *node*, and a
+          legitimate neighbor's padded window can still run past its own
+          record into the next one in the file -- if that neighbor is a
+          redacted living person, their real record leaks through a snippet
+          that "belongs" to someone else entirely.
+        - A ``FAM`` record with a living husband or wife
+          (:meth:`has_living_spouse`): its ``MARR`` date and place are facts
+          about a living person. The family node carries no span either.
+        - A note that names a living person (:meth:`names_living_person`),
+          on any record and at any depth, with its continuation lines; and a
+          level-0 ``NOTE`` record that does.
         - A ``SUBM`` record: the submitter's name, postal address,
           phone and email. It is no part of the family history, it usually
           sits right above the first ``INDI``, and it is clipped whether or
@@ -194,24 +333,29 @@ class GedcomExtractor(KGExtractor):
         ``GenealogyKG.pack()`` uses this to clip those lines back out,
         regardless of which node's snippet they turned up in.
 
-        :return: ``{source_path: {xref: (lineno, end_lineno)}}``, only for
-            files that hold a private record.
+        :return: ``{source_path: {key: (lineno, end_lineno)}}``, only for
+            files that hold a private line. A key is a record's xref, or
+            ``"<xref>:NOTE:<lineno>"`` for a note inside a record.
         """
         result: dict[str, dict[str, tuple[int, int]]] = {}
         for source in self.sources:
             rel_path = str(Path(source))
+            file_spans: dict[str, tuple[int, int]] = {}
             with GedcomFile(self.repo_path / source) as gedcom:
                 spans = gedcom.spans()
-                living = (
-                    {_xref(ind) for ind in gedcom.records("INDI") if self.is_living(ind)}
-                    if self._living_after_year is not None
-                    else set()
-                )
-                file_spans = {
-                    xref: (span.lineno, span.end_lineno)
-                    for xref, span in spans.items()
-                    if xref in living or span.tag in SUBMITTER_TAGS
-                }
+                for rec in gedcom.reader.records0():
+                    xref = _xref(rec) if rec.xref_id else ""
+                    if (
+                        rec.tag in SUBMITTER_TAGS
+                        or (rec.tag == "INDI" and self.is_living(rec))
+                        or (rec.tag == "FAM" and self.has_living_spouse(rec))
+                        or (rec.tag == "NOTE" and self.names_living_person(rec.value))
+                    ):
+                        if xref in spans:
+                            file_spans[xref] = (spans[xref].lineno, spans[xref].end_lineno)
+                        continue
+                    for lo, hi in self._private_note_spans(rec, gedcom):
+                        file_spans[f"{xref}:NOTE:{lo}"] = (lo, hi)
             if file_spans:
                 result[rel_path] = file_spans
         return result
@@ -350,8 +494,9 @@ class GedcomExtractor(KGExtractor):
         """Yield a ``family`` node, its membership/marriage edges, and its ``MARR`` event.
 
         A living spouse's marriage date is a date about a living person, so
-        it is dropped -- see :meth:`is_living` -- but the family keeps its
-        structure (members, ``SPOUSE_IN``/``CHILD_IN``/``PARENT_OF`` edges).
+        it is dropped, with the node's line span -- see
+        :meth:`has_living_spouse` -- but the family keeps its structure
+        (members, ``SPOUSE_IN``/``CHILD_IN``/``PARENT_OF`` edges).
 
         :param fam: A ged4py ``FAM`` record.
         :param rel_path: The owning file's path, relative to ``repo_path``.
@@ -375,9 +520,11 @@ class GedcomExtractor(KGExtractor):
         name = " & ".join(n for n in (husb_name, wife_name) if n) or f"Family {xref}"
 
         # A living spouse's marriage date is a date about a living person:
-        # the family keeps its structure but not its MARR details.
-        if marr is not None and any(self.is_living(s) for s in (husb, wife) if s):
+        # the family keeps its structure but not its MARR details, and no
+        # line span, so pack() cannot quote the record (see _living_person).
+        if self.has_living_spouse(fam):
             marr = None
+            span = None
         marr_date = marr.sub_tag_value("DATE") if marr else None
         marr_place = marr.sub_tag_value("PLAC") if marr else None
 
@@ -489,7 +636,7 @@ class GedcomExtractor(KGExtractor):
         if spouses:
             lines.append("Spouse(s): " + "; ".join(spouses) + ".")
         note = ind.sub_tag_value("NOTE")
-        if note:
+        if note and not self.names_living_person(note):
             lines.append(f"Notes: {note}")
 
         metadata: dict[str, Any] = {"gedcom_xref": xref}
@@ -660,7 +807,7 @@ class GedcomExtractor(KGExtractor):
         name = " ".join(parts)
 
         docstring_lines = [name]
-        if note:
+        if note and not self.names_living_person(note):
             docstring_lines.append(str(note))
 
         metadata: dict[str, Any] = {"gedcom_tag": tag}

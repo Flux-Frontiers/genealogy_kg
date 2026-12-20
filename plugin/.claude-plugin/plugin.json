@@ -1,0 +1,20 @@
+{
+  "name": "genkg",
+  "version": "0.9.0",
+  "description": "KGModule for genealogical knowledge graphs built from GEDCOM files",
+  "author": {
+    "name": "Eric G. Suchanek, PhD"
+  },
+  "homepage": "https://github.com/Flux-Frontiers/genealogy_kg",
+  "repository": "https://github.com/Flux-Frontiers/genealogy_kg",
+  "license": "Elastic-2.0",
+  "keywords": [
+    "knowledge-graph",
+    "genealogy",
+    "gedcom",
+    "family-tree",
+    "sqlite-vec",
+    "semantic-search",
+    "kgmodule"
+  ]
+}

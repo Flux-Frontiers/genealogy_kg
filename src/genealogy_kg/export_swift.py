@@ -61,6 +61,7 @@ from genealogy_kg.export import (
     assign_lines,
     check_replaceable,
     load_graph,
+    private_spans,
     refuse_on_hits,
     scan_for_names,
     verify_redaction,
@@ -308,7 +309,8 @@ def export_swift(
     names = verify_redaction(kg, privacy)
     graph = load_graph(kg.store)
     assignment, _lines = assign_lines(graph)
-    passages = family_passages(graph, assignment, _RecordReader(kg.repo_root))
+    reader = _RecordReader(kg.repo_root, private_spans(kg, privacy))
+    passages = family_passages(graph, assignment, reader)
     source_vectors = _source_vectors(kg) if vectors else {}
     model = kg.model_name
     dim = len(next(iter(source_vectors.values()))) if source_vectors else 384

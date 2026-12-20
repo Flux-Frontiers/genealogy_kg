@@ -8,18 +8,22 @@ family lines -- and the web export itself.
 The privacy gate
 ----------------
 Living-person redaction happens at build time, in
-:class:`~genealogy_kg.extractor.GedcomExtractor`, and the store does not
-record which cutoff it was built with. So an export never trusts the store:
+:class:`~genealogy_kg.extractor.GedcomExtractor`, and the settings the store
+records for its last build say nothing of a GEDCOM edited since, or of an
+export run under a stricter cutoff. So an export never trusts the store:
 it re-reads the GEDCOM with the export's own cutoff, and for every person that
 cutoff treats as living it checks that the store holds only the ``Living``
 placeholder. A store built with no cutoff, or a looser one, fails the check
 and the export refuses, naming the rebuild that fixes it. After writing, the
 export scans every file it wrote for the real names of those people, and
-refuses again if any appears (a note in a deceased relative's record can name
-a living child). A name someone not living also bears is not scanned for, since
-that person's own page must carry it; a note naming a living namesake of an
-ancestor is the one leak the scan cannot see. Output is written to a temporary directory and moved into
-place only after the scan passes, so a refused export leaves nothing behind.
+refuses again if any appears (an occupation or a source title in a deceased
+relative's record can name a living child). A note that names one is left out
+of the record lines an export quotes, as the build leaves it out of the
+summaries. A name someone not living also bears is not scanned for, since
+that person's own page must carry it; text naming a living namesake of an
+ancestor is the one leak the scan cannot see. Output is written to a
+temporary directory and moved into place only after the scan passes, so a
+refused export leaves nothing behind.
 
 ``include_living=True`` skips both checks and is recorded in the output; it
 is for a private family's own machine, never for anything published.
@@ -57,8 +61,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from genealogy_kg import __version__
-from genealogy_kg.extractor import LIVING_NAME, GedcomExtractor, _xref
-from genealogy_kg.gedcom import GedcomFile
+from genealogy_kg.extractor import LIVING_NAME, GedcomExtractor, name_pattern
 
 if TYPE_CHECKING:
     from kg_utils.store import GraphStore
@@ -73,10 +76,6 @@ UNKNOWN_LINE: Final[str] = "unknown"
 # Children it takes to head a house, among people with no surname above them:
 # counted father first, so a patriarch's wife heads no house of her own.
 HOUSE_CHILDREN: Final[int] = 3
-
-#: Names shorter than this are not scanned for: a three-letter name matches
-#: inside ordinary words and would refuse every export.
-MIN_SCANNED_NAME: Final[int] = 4
 
 
 class ExportError(RuntimeError):
@@ -143,34 +142,8 @@ def verify_redaction(kg: GenealogyKG, privacy: PrivacySettings) -> dict[str, str
     """
     if privacy.include_living:
         return {}
-    sources = kg.make_extractor().sources
-    if not sources:
-        raise ExportError(
-            "no GEDCOM sources resolved, so redaction cannot be verified; run "
-            "'genkg build --source ...' or set [tool.genealogykg] sources"
-        )
-    extractor = GedcomExtractor(
-        kg.repo_root,
-        sources=sources,
-        living_cutoff_years=privacy.living_cutoff_years,
-        unknown_birth_policy=privacy.unknown_birth_policy,
-    )
-    names: dict[str, str] = {}
-    shared: set[str] = set()
-    unredacted: list[str] = []
-    for source in extractor.sources:
-        with GedcomFile(extractor.repo_path / source) as gedcom:
-            for ind in gedcom.records("INDI"):
-                if not extractor.is_living(ind):
-                    shared.update(f.casefold() for f in _name_forms(ind))
-                    continue
-                node_id = f"person:{_xref(ind)}"
-                node = kg.store.node(node_id)
-                if node is not None and (
-                    node["name"] != LIVING_NAME or kg.store.edges_from(node_id, rel="HAS_EVENT")
-                ):
-                    unredacted.append(node_id)
-                names.update(dict.fromkeys(_name_forms(ind), _xref(ind)))
+    extractor = _privacy_extractor(kg, privacy)
+    unredacted = kg.unredacted_living(extractor)
     if unredacted:
         raise ExportError(
             f"{len(unredacted)} people this export treats as living are not redacted "
@@ -178,16 +151,45 @@ def verify_redaction(kg: GenealogyKG, privacy: PrivacySettings) -> dict[str, str
             f"{privacy.living_cutoff_years} and unknown_birth_policy = "
             f'"{privacy.unknown_birth_policy}", then export again.'
         )
-    return {n: xref for n, xref in names.items() if n.casefold() not in shared}
+    return extractor.living_names
 
 
-def _name_forms(ind: Any) -> list[str]:
-    """Return the forms of a person's name an export could contain."""
-    full = ind.name.format()
-    surname = ind.name.surname or ""
-    given = ind.name.given or ""
-    forms = {full, f"{surname}, {given}".strip(", "), f"{given} {surname}".strip()}
-    return [f for f in forms if len(f) >= MIN_SCANNED_NAME]
+def _privacy_extractor(kg: GenealogyKG, privacy: PrivacySettings) -> GedcomExtractor:
+    """Return an extractor over the store's sources under the export's own settings.
+
+    :raises ExportError: If no GEDCOM source resolves.
+    """
+    sources = kg.make_extractor().sources
+    if not sources:
+        raise ExportError(
+            "no GEDCOM sources resolved, so redaction cannot be verified; run "
+            "'genkg build --source ...' or set [tool.genealogykg] sources"
+        )
+    return GedcomExtractor(
+        kg.repo_root,
+        sources=sources,
+        living_cutoff_years=privacy.living_cutoff_years,
+        unknown_birth_policy=privacy.unknown_birth_policy,
+    )
+
+
+def private_spans(
+    kg: GenealogyKG, privacy: PrivacySettings
+) -> dict[str, dict[str, tuple[int, int]]]:
+    """Return the GEDCOM lines an export must not quote, under its own settings.
+
+    A person's or family's record lines go into the output as written, and a
+    note in them can name a living person across a ``CONC`` line, where the
+    scan of the output cannot see the name. So the lines are clipped before
+    they are written, as ``pack()`` clips them.
+
+    :param kg: An open GenealogyKG.
+    :param privacy: The export's privacy settings.
+    :return: :meth:`~genealogy_kg.extractor.GedcomExtractor.private_spans`;
+        empty with ``include_living``.
+    :raises ExportError: If no GEDCOM source resolves.
+    """
+    return {} if privacy.include_living else _privacy_extractor(kg, privacy).private_spans()
 
 
 def _pack_texts(path: Path) -> list[str]:
@@ -224,8 +226,7 @@ def scan_for_names(root: Path, names: dict[str, str]) -> list[tuple[str, str]]:
     """
     if not names:
         return []
-    alternatives = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
-    pattern = re.compile(rf"(?<!\w)(?:{alternatives})(?!\w)", re.IGNORECASE)
+    pattern = name_pattern(names)
     xref_of = {n.casefold(): xref for n, xref in names.items()}
     hits: list[tuple[str, str]] = []
     for path in sorted(p for p in root.rglob("*") if p.is_file()):
@@ -253,8 +254,9 @@ def refuse_on_hits(hits: list[tuple[str, str]]) -> None:
         path, xref = hits[0]
         raise ExportError(
             f"living person {xref}'s name appears in {path} ({len(hits)} hits in all); "
-            "nothing was written. A note or source in another record probably names "
-            "them: edit the GEDCOM, rebuild, and export again."
+            "nothing was written. Text in another record, such as an occupation or "
+            "a source title, probably names them: edit the GEDCOM, rebuild, and "
+            "export again."
         )
 
 
@@ -651,17 +653,27 @@ def build_catalog(
 
 
 class _RecordReader:
-    """Read GEDCOM record lines by span, caching each file once."""
+    """Read GEDCOM record lines by span, caching each file once.
 
-    def __init__(self, repo_root: Path) -> None:
+    :param repo_root: The root that each ``module_path`` is relative to.
+    :param private: Line spans to leave out, from :func:`private_spans`.
+    """
+
+    def __init__(
+        self, repo_root: Path, private: dict[str, dict[str, tuple[int, int]]] | None = None
+    ) -> None:
         self.repo_root = repo_root
-        self._files: dict[str, list[str]] = {}
+        self._private = private or {}
+        self._files: dict[str, list[str | None]] = {}
 
     def lines(self, module_path: str, start: int, end: int) -> list[str]:
         if module_path not in self._files:
             data = (self.repo_root / module_path).read_bytes()
-            self._files[module_path] = data.decode("utf-8", errors="replace").splitlines()
-        return self._files[module_path][start - 1 : end]
+            lines: list[str | None] = list(data.decode("utf-8", errors="replace").splitlines())
+            for lo, hi in self._private.get(module_path, {}).values():
+                lines[lo - 1 : hi] = [None] * len(lines[lo - 1 : hi])
+            self._files[module_path] = lines
+        return [line for line in self._files[module_path][start - 1 : end] if line is not None]
 
 
 def person_record(
@@ -801,7 +813,7 @@ def export_web(
         catalog = build_catalog(graph, assignment, lines, privacy, sources)
         _write_json(tmp / "catalog.json", catalog)
         _write_json(tmp / "species.json", _species_table())
-        reader = _RecordReader(kg.repo_root)
+        reader = _RecordReader(kg.repo_root, private_spans(kg, privacy))
         for node in graph.of_kind("person"):
             pid = node["id"]
             _write_json(
