@@ -216,11 +216,12 @@ Knowledge Press Swift kit reads (`kg_utils.devicepack`):
 
 Both commands require the living-person filter: the store must have been
 built with at least the export's cutoff. The record lines an export quotes
-leave out a note that names a living person, as `pack` does, and each export
-scans its own output for living people's names before it is moved into
-place; a hit, such as an occupation that names a living person, stops the
-export. See "Living-person privacy" below. `--force` replaces an earlier
-export, never a directory that is not one.
+leave out a line that names a living person, as `pack` does; the web
+export's `record` then lists the line number of each line it kept under
+`numbers`. Each export scans its own output for living people's names before
+it is moved into place, and a hit stops the export: a dead person's own name
+can hold a living person's full name. See "Living-person privacy" below.
+`--force` replaces an earlier export, never a directory that is not one.
 
 ## Analysis and status
 
@@ -304,15 +305,23 @@ line from a redacted person's real GEDCOM record or from the `FAM` record of
 a family with a living spouse, even when a neighbor's context padding would
 otherwise run into it.
 
-A note that names a living person is left out whole, wherever it is written:
-on a person, an event, a family, a source, or in a shared `NOTE` record. The
-node summaries that `query` and `get_node` return omit it, and `pack` clips
-its lines, continuation lines included. The whole note goes, not only the
-name, because the rest of it is about that person too. A name counts when it
-appears in full, as `Given Surname` or `Surname, Given`, ignoring case. A
-given name alone, a nickname, a name shorter than four characters, and a
-name that someone who is not living also bears are not matched. Other free
-text, such as a source title or an occupation, is not scanned.
+A line that names a living person is left out whole, whatever it holds: a
+note, a place, an occupation, a source title, a citation or any other value,
+on a person, an event, a family, a source or a shared `NOTE` record.
+The node summaries that `query` and `get_node` return omit it, and `pack`
+clips it with its continuation lines and everything under it. The whole
+value goes, not only the name, because the rest of it is about that person
+too. A source whose title is left out goes by its xref.
+
+A name counts when a surname stands with a first name, a nickname or both,
+in either order and ignoring case: `Given Surname`, `Surname, Given`, with or
+without middle names or their initials. The surname can be a recorded one, a
+recorded married name, or a husband's. Not matched are a first name,
+nickname or surname alone, a name shorter than four characters, and a name
+that could also mean someone who is not living.
+A living person recorded by one word only is matched in notes, not in
+other values, where the word is more often a place or another surname. An
+export still refuses if that word appears anywhere in its output.
 
 `unknown_birth_policy` controls records with neither a usable birth date
 nor a death/burial record. The default, `"redact"`, treats them as living --
@@ -323,8 +332,11 @@ evidence that someone is not living, regardless of policy.
 
 Redaction happens when the store is built, so rebuild after you change
 either setting and after you upgrade: a store built by 0.9.0 or earlier
-still holds the notes and family line numbers that later builds leave out.
-A build records the two settings in the store. `genkg build --no-wipe`
+still holds the notes and family line numbers that later builds leave out,
+and one built by 0.10.0 still holds other text that names living people. A
+build records the two settings in the store. `pack` and the exports apply
+the recorded settings where they are stricter than the current ones, so a
+cutoff passed only to the build holds for them too. `genkg build --no-wipe`
 compares them: when they differ, when the store records none, or when the
 store holds, unredacted, a person the build now treats as living (an edited
 GEDCOM can cause that), it rebuilds in full, so none of that person's

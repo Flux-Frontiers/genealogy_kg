@@ -195,14 +195,22 @@ from every family, spouse and parent mention too. A family with a living
 spouse keeps its members but not its marriage details, and `pack` quotes
 none of its `FAM` record.
 
-A note that names a living person is left out whole, wherever it is written:
-on a person, an event, a family, a source, or in a shared `NOTE` record.
+A line that names a living person is left out whole, whatever it holds: a
+note, a place, an occupation, a source title, a citation or any other value,
+on a person, an event, a family, a source or a shared `NOTE` record.
 `query`, `get_node` and `pack` return none of it, since the rest of such a
-note is about that person too. A name counts when it appears in full, as
-`Given Surname` or `Surname, Given`, ignoring case. A given name alone, a
-nickname, a name shorter than four characters, and a name that someone who
-is not living also bears are not matched. Other free text, such as a source
-title or an occupation, is not scanned.
+line is about that person too. A source whose title is left out goes by its
+xref.
+
+A name counts when a surname stands with a first name, a nickname or both,
+in either order and ignoring case: `Given Surname`, `Surname, Given`, with or
+without middle names or their initials. The surname can be a recorded one, a
+recorded married name, or a husband's. Not matched are a first name,
+nickname or surname alone, a name shorter than four characters, and a name
+that could also mean someone who is not living.
+A living person recorded by one word only is matched in notes, not in
+other values, where the word is more often a place or another surname. An
+export still refuses if that word appears anywhere in its output.
 
 `unknown_birth_policy` controls records that have neither a usable birth
 date nor a death/burial record. The default, `"redact"`, treats them as
@@ -216,13 +224,13 @@ address, phone and email -- whether or not the filter is on.
 
 Redaction happens when the store is built. A store built before redaction
 was the default stays unredacted until it is rebuilt, and a store built by
-0.9.0 or earlier still holds the notes and family line numbers that later
-builds leave out. Rebuild after an upgrade and after any change to the two
-settings. A build records the settings it ran with. `genkg build --no-wipe`
-keeps the existing graph only when those settings are unchanged and the
-store holds, unredacted, nobody the build now treats as living; otherwise it
-rebuilds in full and says so. `pack` reads the GEDCOM file in place, so
-share the `.genealogykg/` store without the `.ged` file.
+0.10.0 or earlier still holds text that later builds leave out. Rebuild
+after an upgrade and after any change to the two settings. A build records
+the settings it ran with. `genkg build --no-wipe` keeps the existing graph
+only when those settings are unchanged and the store holds, unredacted,
+nobody the build now treats as living; otherwise it rebuilds in full and
+says so. `pack` reads the GEDCOM file in place, so share the `.genealogykg/`
+store without the `.ged` file.
 
 ### What this repository holds
 
@@ -237,16 +245,15 @@ alive today. Never commit a personal or family GEDCOM.
 
 `export-web` and `export-swift` never trust the store. Each re-reads the
 GEDCOM under its own cutoff (`--living-cutoff`, default the pyproject value;
-`--unknown-birth` defaults to `redact`) and refuses if the store holds anyone
-that cutoff treats as living under anything but `Living`. The record lines
-an export quotes leave out what `pack` leaves out: a note that names a
-living person, and the `FAM` record of a family with a living spouse. After
-writing, each scans its own output for those people's real names and refuses
-again on a hit, so an occupation or a source title in a dead relative's
-record that names a living child stops the export instead of shipping. A
-name a dead ancestor also bears cannot be scanned for, since the ancestor's
-own page carries it. `--include-living` skips all of this, for a private
-copy only, and is recorded in the output.
+`--unknown-birth` defaults to `redact`) and refuses if the store holds
+anyone that cutoff treats as living under anything but `Living`. The record
+lines an export quotes leave out what `pack` leaves out: any value that
+names a living person, and the `FAM` record of a family with a living
+spouse. After writing, each scans its own output for those people's names
+and refuses again on a hit, so a name the first pass missed stops the export
+instead of shipping. A name that could also mean a dead ancestor cannot be
+scanned for, since the ancestor's own page carries it. `--include-living`
+skips all of this, for a private copy only, and is recorded in the output.
 
 ### Git hook
 

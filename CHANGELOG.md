@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The web export numbers a clipped record's lines.** When a person's
+  `record` leaves lines out, `numbers` gives the line number of each line
+  kept. A whole record has no `numbers`.
+
+### Fixed
+
+- **Text that names a living person by less than their full name is left
+  out.** A surname with a first name, a first name and middle initials, a
+  nickname, a recorded married name or a husband's surname now counts, in
+  either order. Before, only the full recorded name did. A first name,
+  nickname or surname alone is still not matched, nor is a name that could
+  also mean someone who is not living.
+- **Every value is checked, not only notes.** Places, occupations, date
+  phrases, source titles, citations, addresses and custom tags that name a
+  living person are left out of the graph, of `pack` and of the exports. An
+  export used to refuse on an occupation that did; it now leaves it out. A
+  living person recorded by one word only still counts in notes alone.
+- **`pack` and the exports keep to the cutoff the store was built with.** A
+  cutoff passed only to the build was forgotten afterwards, so `pack` from a
+  later session could quote the record of someone the graph withheld. The
+  stricter of the recorded and current settings now applies.
+
+Rebuild existing stores to apply this. `genkg build --no-wipe` rebuilds in
+full when the store was made under the old name rules.
+
 ## [0.10.0] - 2026-12-19
 
 ### Added

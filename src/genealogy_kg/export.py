@@ -10,20 +10,20 @@ The privacy gate
 Living-person redaction happens at build time, in
 :class:`~genealogy_kg.extractor.GedcomExtractor`, and the settings the store
 records for its last build say nothing of a GEDCOM edited since, or of an
-export run under a stricter cutoff. So an export never trusts the store:
-it re-reads the GEDCOM with the export's own cutoff, and for every person that
-cutoff treats as living it checks that the store holds only the ``Living``
-placeholder. A store built with no cutoff, or a looser one, fails the check
-and the export refuses, naming the rebuild that fixes it. After writing, the
-export scans every file it wrote for the real names of those people, and
-refuses again if any appears (an occupation or a source title in a deceased
-relative's record can name a living child). A note that names one is left out
-of the record lines an export quotes, as the build leaves it out of the
-summaries. A name someone not living also bears is not scanned for, since
-that person's own page must carry it; text naming a living namesake of an
-ancestor is the one leak the scan cannot see. Output is written to a
-temporary directory and moved into place only after the scan passes, so a
-refused export leaves nothing behind.
+export run under a stricter cutoff. So an export never trusts the store: it
+re-reads the GEDCOM with the export's own cutoff, or the store's where that is
+stricter, and for every person that cutoff treats as living it checks that the
+store holds only the ``Living`` placeholder. A store built with no cutoff, or a
+looser one, fails the check and the export refuses, naming the rebuild that
+fixes it. After writing, the export scans every file it wrote for the real
+names of those people, and refuses again if any appears (a deceased person's
+own name can hold a living person's full name). A line that names one is left
+out of the record lines an export quotes, as the build leaves it out of the
+summaries. A name that could also mean someone not living is not scanned for,
+since that person's own page must carry it; text naming a living namesake of an
+ancestor, or using a first name or surname alone, is what the scan cannot see.
+Output is written to a temporary directory and moved into place only after the
+scan passes, so a refused export leaves nothing behind.
 
 ``include_living=True`` skips both checks and is recorded in the output; it
 is for a private family's own machine, never for anything published.
@@ -155,7 +155,9 @@ def verify_redaction(kg: GenealogyKG, privacy: PrivacySettings) -> dict[str, str
 
 
 def _privacy_extractor(kg: GenealogyKG, privacy: PrivacySettings) -> GedcomExtractor:
-    """Return an extractor over the store's sources under the export's own settings.
+    """Return an extractor over the store's sources under the export's settings.
+
+    Where the store was built under stricter ones, those hold.
 
     :raises ExportError: If no GEDCOM source resolves.
     """
@@ -165,11 +167,13 @@ def _privacy_extractor(kg: GenealogyKG, privacy: PrivacySettings) -> GedcomExtra
             "no GEDCOM sources resolved, so redaction cannot be verified; run "
             "'genkg build --source ...' or set [tool.genealogykg] sources"
         )
-    return GedcomExtractor(
-        kg.repo_root,
-        sources=sources,
-        living_cutoff_years=privacy.living_cutoff_years,
-        unknown_birth_policy=privacy.unknown_birth_policy,
+    return kg.strictest_extractor(
+        GedcomExtractor(
+            kg.repo_root,
+            sources=sources,
+            living_cutoff_years=privacy.living_cutoff_years,
+            unknown_birth_policy=privacy.unknown_birth_policy,
+        )
     )
 
 
@@ -179,7 +183,7 @@ def private_spans(
     """Return the GEDCOM lines an export must not quote, under its own settings.
 
     A person's or family's record lines go into the output as written, and a
-    note in them can name a living person across a ``CONC`` line, where the
+    value in them can name a living person across a ``CONC`` line, where the
     scan of the output cannot see the name. So the lines are clipped before
     they are written, as ``pack()`` clips them.
 
@@ -254,9 +258,8 @@ def refuse_on_hits(hits: list[tuple[str, str]]) -> None:
         path, xref = hits[0]
         raise ExportError(
             f"living person {xref}'s name appears in {path} ({len(hits)} hits in all); "
-            "nothing was written. Text in another record, such as an occupation or "
-            "a source title, probably names them: edit the GEDCOM, rebuild, and "
-            "export again."
+            "nothing was written. Another record, such as a deceased person's own "
+            "name, probably holds it: edit the GEDCOM, rebuild, and export again."
         )
 
 
@@ -666,14 +669,20 @@ class _RecordReader:
         self._private = private or {}
         self._files: dict[str, list[str | None]] = {}
 
-    def lines(self, module_path: str, start: int, end: int) -> list[str]:
+    def numbered(self, module_path: str, start: int, end: int) -> list[tuple[int, str]]:
+        """Return the lines from *start* to *end* that are not private, with their numbers."""
         if module_path not in self._files:
             data = (self.repo_root / module_path).read_bytes()
             lines: list[str | None] = list(data.decode("utf-8", errors="replace").splitlines())
             for lo, hi in self._private.get(module_path, {}).values():
                 lines[lo - 1 : hi] = [None] * len(lines[lo - 1 : hi])
             self._files[module_path] = lines
-        return [line for line in self._files[module_path][start - 1 : end] if line is not None]
+        kept = enumerate(self._files[module_path][start - 1 : end], start=start)
+        return [(number, line) for number, line in kept if line is not None]
+
+    def lines(self, module_path: str, start: int, end: int) -> list[str]:
+        """Return the lines from *start* to *end* that are not private."""
+        return [line for _, line in self.numbered(module_path, start, end)]
 
 
 def person_record(
@@ -686,7 +695,8 @@ def person_record(
     :param line_id: The person's line.
     :param reader: GEDCOM line reader.
     :return: The page as a JSON-ready dict. A living person's page has no
-        summary, events or record lines.
+        summary, events or record lines. A record with lines left out has
+        the line number of each line it kept under ``numbers``.
     """
     node = graph.nodes[person_id]
     living = _is_living(node)
@@ -696,15 +706,18 @@ def person_record(
         for s in graph.spouses_of[f]
         if s != person_id
     ]
-    record = None
+    record: dict[str, Any] | None = None
     if not living and node.get("module_path") and node.get("lineno") and node.get("end_lineno"):
         start, end = int(node["lineno"]), int(node["end_lineno"])
+        kept = reader.numbered(node["module_path"], start, end)
         record = {
             "file": Path(node["module_path"]).name,
             "start": start,
             "end": end,
-            "lines": reader.lines(node["module_path"], start, end),
+            "lines": [line for _, line in kept],
         }
+        if len(kept) != end - start + 1:
+            record["numbers"] = [number for number, _ in kept]
     events = (
         []
         if living
