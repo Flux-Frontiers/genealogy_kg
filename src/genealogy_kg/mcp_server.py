@@ -11,11 +11,11 @@ KG server, then GenealogyKG's own: ``get_person``, ``ancestors``,
 
 Living-person privacy holds on every path. A living person is redacted when
 the graph is built (a bare ``Living`` node with no name, dates, events or
-source span; no note that names them on any other node), so ``query``,
+source span; no text that names them on any other node), so ``query``,
 ``get_node``, ``neighbors`` and the lineage tools read only the redacted
 graph; ``pack`` goes through :meth:`~genealogy_kg.module.GenealogyKG.pack`,
 which also strips every line of a living person's real GEDCOM record, of the
-record of a family with a living spouse, of a note that names a living
+record of a family with a living spouse, of any value that names a living
 person, and of the file's submitter record, from the snippets it returns.
 Redaction is on unless a repo turns it off with ``living_cutoff_years = 0``.
 

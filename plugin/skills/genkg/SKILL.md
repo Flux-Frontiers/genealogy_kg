@@ -62,11 +62,14 @@ on each call to find the records to remove. In Python, pass
   parents, spouses and children.
 - A family with a living spouse has no marriage event, date or source line
   numbers in the graph.
-- A note that names a living person in full is left out whole, on any record.
+- A value that names a living person is left out whole, on any record: a
+  note, a place, an occupation, a date phrase or a source title.
 - `pack` removes every line of a living person's `INDI` record, of the `FAM`
-  record of a family with a living spouse, and of a note that names a living
-  person. It also removes every submitter (`SUBM`) record, whether redaction
+  record of a family with a living spouse, and of any value that names a
+  living person. It also removes every submitter (`SUBM`) record, whether redaction
   is on or off.
+- `pack` and the exports use the cutoff the store was built with when it is
+  stricter than the current one.
 - Every query command and MCP tool reads the store as it was built. No tool
   has a switch that shows a redacted person.
 
@@ -76,13 +79,15 @@ on each call to find the records to remove. In Python, pass
   can read it, so keep it out of version control.
 - It does not change a store that already exists. A store built with
   `living_cutoff_years = 0`, or by a release before 0.5.0, is unredacted, and
-  one built by 0.9.0 or earlier keeps notes that name living people, until
+  one built by 0.10.0 or earlier keeps text that names living people, until
   you rebuild it. The MCP server serves a store as it is. `genkg analyze`
   prints `Living people redacted: N` when N is greater than zero.
-- It matches a name only in full, as `Given Surname` or `Surname, Given`. A
-  note that uses a given name alone, a nickname, a name under four
-  characters, or a name that a person who is not living also bears is kept.
-- It scans notes only. A source title or an occupation is returned as written.
+- It matches a name only when a surname stands with a first name or a
+  nickname, as `Given Surname` or `Surname, Given`. Text that uses a first
+  name, nickname or surname alone, a name under four characters, or a name
+  that could also mean a person who is not living is kept. A living person
+  recorded by one word only is matched in notes, not in other values; an
+  export still refuses if that word appears anywhere in its output.
 - A `Living` node still shows its xref, its sex and its place in the tree.
 
 ### Rules for agents
@@ -93,8 +98,8 @@ on each call to find the records to remove. In Python, pass
    and do not pass `--include-living`, unless the user asks for a private,
    unredacted copy.
 3. Before you pass on `query` or `pack` output, check its free text for what
-   the filter cannot match: a given name alone, a nickname, or a source title
-   that names a person who might be living. Leave such a line out.
+   the filter cannot match: a first name, a nickname or a surname alone that
+   means a person who might be living. Leave such a line out.
 4. When the user shares a store, have them send `.genealogykg/` without the
    `.ged` file.
 

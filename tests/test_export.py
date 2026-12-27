@@ -296,11 +296,11 @@ def test_export_keeps_a_note_that_names_nobody_living(tmp_path: Path) -> None:
 
 
 def test_export_refuses_other_text_naming_a_living_person(tmp_path: Path) -> None:
-    # Only notes are filtered; the scan of the output is what stops the rest.
-    ged = LIVING_GED.replace("1 NOTE A quiet man.", f"1 OCCU Clerk to {LIVING_NAME}")
+    # A dead man's own name is not filtered; the scan of the output stops it.
+    ged = LIVING_GED.replace("1 NAME Bartholomew /V", "1 NAME Bartholomew Zephyrine /V")
     kg = _build(_repo_dir(tmp_path), ged, cutoff=100)
     # Named by xref and file, so the record to fix can be found; never by name.
-    with pytest.raises(ExportError, match=r"living person D's name appears in people/C\.json"):
+    with pytest.raises(ExportError, match=r"living person D's name appears in catalog\.json"):
         export_web(kg, tmp_path / "out", PRIVACY)
     assert not (tmp_path / "out").exists()
     assert not list(tmp_path.glob(".out.tmp"))

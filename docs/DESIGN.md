@@ -104,13 +104,15 @@ The living-person filter (Phase 3) is `[tool.genealogykg]
 living_cutoff_years = N`, or `GenealogyKG(living_cutoff_years=N)`. On by
 default: unset means 100 years (`config.DEFAULT_LIVING_CUTOFF_YEARS`), and
 `0` turns it off. `GedcomExtractor` itself stays explicit, redacting nobody
-unless given a cutoff; the defaults live in `config.py`. A person with no `DEAT`/`BURI` record whose birth (fallback
-`BAPM`, `CHR`) falls within `N` years of today becomes a bare `person` node
-named `Living`: xref, sex and lineage edges kept (so trees still walk
-through them), name, dates, events, notes, citations and `surname` dropped,
-and their name withheld from every other node's prose -- family names,
-children lists, spouse phrases, parents. A family with a living spouse also
-drops its `MARR` date, place, event and temporal keys.
+unless given a cutoff; the defaults live in `config.py`. A person with no
+`DEAT`/`BURI` record whose birth (fallback `BAPM`, `CHR`) falls within `N`
+years of today becomes a bare `person` node named `Living`: xref, sex and
+lineage edges kept (so trees still walk through them), name, dates, events,
+notes, citations and `surname` dropped, and their name withheld from every
+other node's prose -- family names, children lists, spouse phrases, parents.
+Any other value that names them is left out whole; "Living-person privacy"
+in `USAGE.md` gives the name rule. A family with a living spouse also drops
+its `MARR` date, place, event and temporal keys.
 
 Unknown birth status is configurable with `[tool.genealogykg]
 unknown_birth_policy = "keep" | "redact"` or the matching `GenealogyKG`
@@ -537,14 +539,15 @@ of gutenberg_kg's `export-swift` so both KGs write one format;
 `search_pack` there reproduced all 24 of gutenberg_kg's golden rankings.
 
 The privacy gate is the design's center. Redaction happens at build time and
-the store does not record its cutoff, so an export re-reads the GEDCOM under
-its own cutoff and checks that everyone it treats as living is only a
-`Living` placeholder in the store; a store built looser fails. It then scans
-everything it wrote for those people's real names before moving the output
-into place. A name someone not living also bears is excluded from the scan:
-the Kennedy file has a living Patrick Joseph Kennedy whose grandfather's page
-must carry the same name. That is the gate's one blind spot, a note naming a
-living namesake of an ancestor, and it is documented rather than guessed at.
+the GEDCOM can change after it, so an export re-reads the GEDCOM under its
+own cutoff, or the store's where that is stricter, and checks that everyone
+it treats as living is only a `Living` placeholder in the store; a store
+built looser fails. It then scans everything it wrote for those people's
+real names before moving the output into place. A name someone not living
+also bears is excluded from the scan: the Kennedy file has a living Patrick
+Joseph Kennedy whose grandfather's page must carry the same name. The gate
+cannot see a note naming a living namesake of an ancestor, or a first name
+or surname alone; both limits are documented rather than guessed at.
 
 Lines (`assign_lines`) are surnames by birth joined by descent, so every
 person is in one line and the pack's single `genre` column can scope by

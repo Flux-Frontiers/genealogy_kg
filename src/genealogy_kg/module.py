@@ -51,6 +51,10 @@ DEFAULT_GENEALOGY_RELS: tuple[str, ...] = tuple(
     r for r in EDGE_KINDS if r not in ("CITES", "WITHIN")
 )
 
+#: Raised when the rules for what names a living person change, so a build
+#: with ``wipe=False`` does not keep text that the old rules let through.
+_NAME_RULES = 2
+
 #: Holds what a build was run with, in the graph's own SQLite file. A wipe
 #: clears nodes and edges only, so the row lasts until the next build.
 _BUILD_TABLE_SQL = (
@@ -68,7 +72,7 @@ def _redact_snippet_overlaps(
     no node, so ``pack()`` cannot ground one directly. This closes the other
     paths: a legitimate neighbor's context-padded window can run past its
     own record into the next one in the file, which may be one of those
-    records, and a record that is not private can hold a note that names a
+    records, and a record that is not private can hold a line that names a
     living person.
 
     :param pack: The result from ``super().pack()``.
@@ -98,10 +102,12 @@ def _privacy_settings(extractor: GedcomExtractor) -> str:
     """Return an extractor's privacy settings in the form a build records them.
 
     :param extractor: The extractor a build runs with.
-    :return: The living cutoff and unknown-birth policy, as JSON.
+    :return: The living cutoff, the unknown-birth policy and the version of
+        the name rules, as JSON.
     """
     return json.dumps(
         {
+            "name_rules": _NAME_RULES,
             "living_cutoff_years": extractor.living_cutoff_years,
             "unknown_birth_policy": extractor.unknown_birth_policy,
         },
@@ -231,11 +237,41 @@ class GenealogyKG(KGModule):
         :return: The recorded :func:`_privacy_settings`, or ``None`` for a
             store built before they were recorded.
         """
-        self.store.con.execute(_BUILD_TABLE_SQL)
-        row = self.store.con.execute(
-            "SELECT value FROM genealogy_build WHERE key = 'privacy'"
-        ).fetchone()
+        con = self.store.con
+        if not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'genealogy_build'").fetchone():
+            return None
+        row = con.execute("SELECT value FROM genealogy_build WHERE key = 'privacy'").fetchone()
         return row[0] if row else None
+
+    def strictest_extractor(self, extractor: GedcomExtractor) -> GedcomExtractor:
+        """Return *extractor*, made no looser than the store it reads beside.
+
+        The graph is redacted under the settings its build ran with. A later
+        instance resolves its own, so a cutoff passed only to the build, or
+        lowered since, would leave quoted GEDCOM lines showing people the
+        graph withholds.
+
+        :param extractor: An extractor under the caller's own settings.
+        :return: An extractor with the longer cutoff of the two, that redacts
+            unknown births if either does with redaction on.
+        """
+        recorded = json.loads(self._recorded_privacy() or "{}")
+        settings = [
+            (years, policy)
+            for years, policy in (
+                (extractor.living_cutoff_years, extractor.unknown_birth_policy),
+                (recorded.get("living_cutoff_years"), recorded.get("unknown_birth_policy")),
+            )
+            if years is not None
+        ]
+        if not settings:
+            return extractor
+        return GedcomExtractor(
+            extractor.repo_path,
+            sources=extractor.sources,
+            living_cutoff_years=max(years for years, _ in settings),
+            unknown_birth_policy="redact" if ("redact" in {p for _, p in settings}) else "keep",
+        )
 
     def unredacted_living(self, extractor: GedcomExtractor) -> list[str]:
         """Return the stored nodes that hold what *extractor* withholds about the living.
@@ -347,8 +383,10 @@ class GenealogyKG(KGModule):
         :return: :class:`~kg_utils.specs.SnippetPack`. No returned snippet
             contains a line from a submitter record, or, when living-person
             redaction is on, from a redacted person's real GEDCOM record, the
-            record of a family with a living spouse, or a note that names a
-            living person -- see :func:`_redact_snippet_overlaps`.
+            record of a family with a living spouse, or a line that names a
+            living person -- see :func:`_redact_snippet_overlaps`. The
+            store's own privacy settings hold here too, where they are
+            stricter -- see :meth:`strictest_extractor`.
         :raises ValueError: If ``q``, ``k``, ``hop``, or ``max_nodes`` is out
             of bounds.
         :raises RuntimeError: If living-person redaction is on but no
@@ -357,7 +395,7 @@ class GenealogyKG(KGModule):
         if max_nodes is not None:
             kwargs["max_nodes"] = max_nodes
         result = super().pack(q, k=k, hop=hop, rels=rels, **kwargs)
-        extractor = self.make_extractor()
+        extractor = self.strictest_extractor(self.make_extractor())
         if extractor.living_cutoff_years is not None and not extractor.sources:
             # private_spans() re-scans the GEDCOM file for spans to strip; with
             # no sources resolved it is trivially empty -- indistinguishable

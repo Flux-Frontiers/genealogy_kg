@@ -18,9 +18,9 @@ Living-person redaction (``living_cutoff_years``): a person with no death or
 burial record whose birth (or baptism/christening) falls within that many
 years of today is emitted as a bare ``person`` node named ``Living`` -- no
 name, dates, events, notes or citations -- and their name is withheld from
-every other node's prose too: a note that names them is left out whole, and a
-family they are a spouse in keeps its members but no marriage details and no
-line span. ``unknown_birth_policy="redact"`` also redacts
+every other node's prose too: a note, place, occupation, source title or other
+value that names them is left out whole, and a family they are a spouse in
+keeps its members but no marriage details and no line span. ``unknown_birth_policy="redact"`` also redacts
 people with no usable birth date and no death/burial evidence. Off unless
 configured here; ``GenealogyKG`` turns both on by default (see
 :mod:`genealogy_kg.config`).
@@ -64,6 +64,17 @@ LIVING_NAME = "Living"
 SUBMITTER_TAGS: frozenset[str] = frozenset({"SUBM"})
 
 _WORD_RE = re.compile(r"\w+")
+
+#: Marks that can sit inside a written name: ``Zelda /Quill/``, ``Ann "Nan" Quill``.
+_NAME_MARKS_RE = re.compile(r'[/"()\u201c\u201d]')
+
+#: A nickname written inside the given names, in quotes or parentheses.
+_NICKNAME_RE = re.compile(r'["(\u201c]([^"()\u201c\u201d]+)[")\u201d]')
+
+#: Words that can open a given name without being one.
+_HONORIFICS: frozenset[str] = frozenset(
+    "mr mrs ms miss dr sir dame lord lady prince princess king queen rev".split()
+)
 
 #: Names shorter than this are not scanned for: a three-letter name matches
 #: inside ordinary words and would refuse every export.
@@ -125,6 +136,94 @@ def name_forms(ind: Any) -> list[str]:
     given = ind.name.given or ""
     forms = {full, f"{surname}, {given}".strip(", "), f"{given} {surname}".strip()}
     return [f for f in forms if len(f) >= MIN_SCANNED_NAME]
+
+
+def _fold_name(text: str) -> str:
+    """Drop slashes, quotes and parentheses, and fold runs of whitespace."""
+    return " ".join(_NAME_MARKS_RE.sub(" ", text).split())
+
+
+def _name_parts(ind: Any) -> tuple[list[list[str]], list[str], list[str]]:
+    """Split everything a person is recorded as being called into its parts.
+
+    :param ind: A ged4py ``INDI`` record.
+    :return: The given names of each ``NAME``, as words, less any honorific;
+        the nicknames; and the surnames: each ``NAME``'s, a married name, and
+        the surname of each husband of a wife.
+    """
+    givens: list[list[str]] = []
+    nicknames: list[str] = []
+    surnames: list[str] = []
+    for rec in ind.sub_tags("NAME"):
+        given = rec.value[0] or ""
+        nicknames += _NICKNAME_RE.findall(given)
+        words = _fold_name(_NICKNAME_RE.sub(" ", given)).split()
+        while words and words[0].rstrip(".").casefold() in _HONORIFICS:
+            words.pop(0)
+        givens.append(words)
+        surnames.append(rec.value[1] or "")
+        nicknames += [n for r in rec.sub_tags("NICK") for n in str(r.value or "").split(",")]
+        for tag in ("_MARNM", "_MARN"):
+            for r in rec.sub_tags(tag):
+                # Either the surname alone or the whole married name.
+                married = _fold_name(str(r.value or ""))
+                if words and married.casefold().startswith(words[0].casefold() + " "):
+                    married = married.split()[-1]
+                surnames.append(married)
+    for fam in ind.sub_tags("FAMS") if ind.sex != "M" else ():
+        husband = fam.sub_tag("HUSB")
+        if husband is not None and _xref(husband) != _xref(ind):
+            surnames.append(husband.name.surname or "")
+    return (
+        givens,
+        list(dict.fromkeys(filter(None, map(_fold_name, nicknames)))),
+        list(dict.fromkeys(filter(None, map(_fold_name, surnames)))),
+    )
+
+
+def short_name_forms(ind: Any) -> set[str]:
+    """Return the less than full forms of a person's name that text could contain.
+
+    Each pairs a surname, before or after, with a first name, a first name and
+    middle initials, a nickname, or a first name and nickname; and each
+    recorded surname with each recorded set of given names. A first name that
+    is only an initial does not count.
+
+    :param ind: A ged4py ``INDI`` record.
+    :return: The forms, less any shorter than :data:`MIN_SCANNED_NAME`.
+    """
+    givens, nicknames, surnames = _name_parts(ind)
+    called = set(nicknames)
+    for words in filter(None, givens):
+        called.add(" ".join(words))
+        first, middle = words[0], words[1:]
+        if len(first.rstrip(".")) < 2:
+            continue
+        called.add(first)
+        called.update(f"{first} {nickname}" for nickname in nicknames)
+        if middle:
+            called.add(" ".join([first, *(f"{w[0]}." for w in middle)]))
+            called.add(" ".join([first, *(w[0] for w in middle)]))
+    forms = {f for c in called for s in surnames for f in (f"{c} {s}", f"{s}, {c}")}
+    return {f for f in forms if len(f) >= MIN_SCANNED_NAME}
+
+
+def _contained_name_forms(forms: Iterable[str]) -> set[str]:
+    """Return every run of two or more words in *forms*, case folded.
+
+    ``Mary Rose Harrow`` holds ``Rose Harrow``, and ``John Quincy Adams``
+    holds ``John Quincy``: neither may be taken for a living person of that
+    name.
+
+    :param forms: Names of someone who is not living, whitespace folded.
+    :return: The runs, each *form* itself included.
+    """
+    return {
+        " ".join(words[i:j])
+        for words in (form.casefold().split() for form in forms)
+        for i in range(len(words) - 1)
+        for j in range(i + 2, len(words) + 1)
+    }
 
 
 def name_pattern(names: Iterable[str]) -> re.Pattern[str]:
@@ -225,23 +324,33 @@ class GedcomExtractor(KGExtractor):
 
         A name someone not living also bears is left out: a living namesake
         of an ancestor cannot be told apart by name, and the ancestor's own
-        record must carry it.
+        record must carry it. A full name is left out only for someone whose
+        full name is the same; a short form, for anyone it could mean.
 
-        :return: Each :func:`name_forms` form mapped to its bearer's xref.
-            Empty when redaction is off.
+        :return: Each :func:`name_forms` and :func:`short_name_forms` form
+            mapped to its bearer's xref. Empty when redaction is off.
         """
         names: dict[str, str] = {}
+        short: dict[str, str] = {}
         shared: set[str] = set()
+        shared_short: set[str] = set()
         if self._living_after_year is None:
             return names
         for source in self.sources:
             with GedcomFile(self.repo_path / source) as gedcom:
                 for ind in gedcom.records("INDI"):
+                    full = {f for n in name_forms(ind) for f in (n, _fold_name(n))}
+                    forms = short_name_forms(ind)
                     if self.is_living(ind):
-                        names.update(dict.fromkeys(name_forms(ind), _xref(ind)))
+                        names.update(dict.fromkeys(full, _xref(ind)))
+                        short.update(dict.fromkeys(forms, _xref(ind)))
                     else:
-                        shared.update(f.casefold() for f in name_forms(ind))
-        return {n: xref for n, xref in names.items() if n.casefold() not in shared}
+                        shared.update(f.casefold() for f in full)
+                        shared_short |= _contained_name_forms(full | forms)
+        shared_short |= shared
+        found = {n: xref for n, xref in short.items() if n.casefold() not in shared_short}
+        found.update({n: xref for n, xref in names.items() if n.casefold() not in shared})
+        return found
 
     @cached_property
     def _living_patterns(
@@ -264,14 +373,16 @@ class GedcomExtractor(KGExtractor):
             {word: name_pattern(group) for word, group in by_word.items()},
         )
 
-    def names_living_person(self, text: Any) -> bool:
+    def names_living_person(self, text: Any, *, one_word: bool = True) -> bool:
         """Return whether free text names someone redacted as living.
 
-        A note that does is withheld whole, since the rest of it is about
+        A value that does is withheld whole, since the rest of it is about
         that person too. Runs of whitespace are folded first, so a name
-        broken across a ``CONT`` line still matches.
+        broken across a ``CONT`` line still matches, and slashes, quotes and
+        parentheses are dropped.
 
-        The answer is that of :func:`name_pattern` over every living name.
+        The answer is that of :func:`name_pattern` over every living name,
+        less matches of one word when *one_word* is false.
         An ASCII text is scanned only for the names it could hold, which
         keeps a large file fast: an ASCII name matches ASCII text only if
         its longest word is one of the text's words, lower-cased. Outside
@@ -279,32 +390,52 @@ class GedcomExtractor(KGExtractor):
         such a text gets the full pattern, as do the names that are not
         ASCII.
 
-        :param text: A ``NOTE`` value, or ``None``.
+        :param text: The value of any GEDCOM line, or ``None``.
+        :param one_word: Whether a name of one word counts. It is all that
+            some people are recorded by, and in a note it means them; in any
+            other value it is more often a place or another surname.
         :return: ``True`` when *text* holds one of :attr:`living_names`.
         """
         if not text or not self.living_names:
             return False
         whole, not_ascii, by_word = self._living_patterns
-        folded = " ".join(str(text).split())
+        folded = _fold_name(str(text))
         if not folded.isascii():
-            return bool(whole.search(folded))
-        words = set(_WORD_RE.findall(folded.lower())) | {""}
-        return bool(not_ascii.search(folded)) or any(
-            by_word[word].search(folded) for word in words & by_word.keys()
+            patterns = [whole]
+        else:
+            words = set(_WORD_RE.findall(folded.lower())) | {""}
+            patterns = [not_ascii, *(by_word[word] for word in words & by_word.keys())]
+        return any(
+            one_word or " " in m.group() for pattern in patterns for m in pattern.finditer(folded)
         )
 
-    def _private_note_spans(self, rec: Any, gedcom: GedcomFile) -> Iterator[tuple[int, int]]:
-        """Yield the line span of every note under *rec* that names a living person.
+    def _public(self, value: Any, *, tag: str = "") -> Any:
+        """Return *value*, or ``None`` when it names someone redacted as living.
+
+        :param value: The value of a GEDCOM line, or ``None``.
+        :param tag: The line's tag. A name of one word counts in a ``NOTE`` only.
+        :return: *value* or ``None``.
+        """
+        return None if self.names_living_person(value, one_word=tag == "NOTE") else value
+
+    def _private_value_spans(self, rec: Any, gedcom: GedcomFile) -> Iterator[tuple[int, int]]:
+        """Yield the line span of every value under *rec* that names a living person.
+
+        A person's own ``NAME`` is passed over: only people who are not
+        living get this far.
 
         :param rec: A ged4py record or sub-record.
         :param gedcom: The open file *rec* came from.
-        :return: ``(lineno, end_lineno)`` per note, continuation lines included.
+        :return: ``(lineno, end_lineno)`` per value, with its continuation
+            lines and everything under it.
         """
         for sub in rec.sub_records:
-            if sub.tag == "NOTE" and self.names_living_person(sub.value):
+            if not isinstance(sub.value, tuple) and self.names_living_person(
+                sub.value, one_word=sub.tag == "NOTE"
+            ):
                 yield gedcom.structure_span(sub.offset)
             else:
-                yield from self._private_note_spans(sub, gedcom)
+                yield from self._private_value_spans(sub, gedcom)
 
     def private_spans(self) -> dict[str, dict[str, tuple[int, int]]]:
         """Return every line span ``pack()`` must never show, by source file.
@@ -322,9 +453,11 @@ class GedcomExtractor(KGExtractor):
         - A ``FAM`` record with a living husband or wife
           (:meth:`has_living_spouse`): its ``MARR`` date and place are facts
           about a living person. The family node carries no span either.
-        - A note that names a living person (:meth:`names_living_person`),
-          on any record and at any depth, with its continuation lines; and a
-          level-0 ``NOTE`` record that does.
+        - A line whose value names a living person
+          (:meth:`names_living_person`), whatever its tag, on any record and
+          at any depth, with its continuation lines and everything under it;
+          and a level-0 record, such as a shared ``NOTE``, whose own value
+          does.
         - A ``SUBM`` record: the submitter's name, postal address,
           phone and email. It is no part of the family history, it usually
           sits right above the first ``INDI``, and it is clipped whether or
@@ -335,7 +468,7 @@ class GedcomExtractor(KGExtractor):
 
         :return: ``{source_path: {key: (lineno, end_lineno)}}``, only for
             files that hold a private line. A key is a record's xref, or
-            ``"<xref>:NOTE:<lineno>"`` for a note inside a record.
+            ``"<xref>:<lineno>"`` for a line inside a record.
         """
         result: dict[str, dict[str, tuple[int, int]]] = {}
         for source in self.sources:
@@ -349,13 +482,16 @@ class GedcomExtractor(KGExtractor):
                         rec.tag in SUBMITTER_TAGS
                         or (rec.tag == "INDI" and self.is_living(rec))
                         or (rec.tag == "FAM" and self.has_living_spouse(rec))
-                        or (rec.tag == "NOTE" and self.names_living_person(rec.value))
+                        or self.names_living_person(rec.value, one_word=rec.tag == "NOTE")
                     ):
                         if xref in spans:
                             file_spans[xref] = (spans[xref].lineno, spans[xref].end_lineno)
+                        elif rec.offset is not None:
+                            lo, hi = gedcom.structure_span(rec.offset)
+                            file_spans[f"{xref}:{lo}"] = (lo, hi)
                         continue
-                    for lo, hi in self._private_note_spans(rec, gedcom):
-                        file_spans[f"{xref}:NOTE:{lo}"] = (lo, hi)
+                    for lo, hi in self._private_value_spans(rec, gedcom):
+                        file_spans[f"{xref}:{lo}"] = (lo, hi)
             if file_spans:
                 result[rel_path] = file_spans
         return result
@@ -444,9 +580,9 @@ class GedcomExtractor(KGExtractor):
         """
         xref = _xref(src)
         span = spans.get(xref)
-        title = src.sub_tag_value("TITL") or xref
-        author = src.sub_tag_value("AUTH")
-        publ = src.sub_tag_value("PUBL")
+        title = self._public(src.sub_tag_value("TITL")) or xref
+        author = self._public(src.sub_tag_value("AUTH"))
+        publ = self._public(src.sub_tag_value("PUBL"))
         lines = [f"Source: {title}"]
         if author:
             lines.append(f"Author: {author}")
@@ -525,8 +661,8 @@ class GedcomExtractor(KGExtractor):
         if self.has_living_spouse(fam):
             marr = None
             span = None
-        marr_date = marr.sub_tag_value("DATE") if marr else None
-        marr_place = marr.sub_tag_value("PLAC") if marr else None
+        marr_date = self._public(marr.sub_tag_value("DATE")) if marr else None
+        marr_place = self._public(marr.sub_tag_value("PLAC")) if marr else None
 
         lines = [f"Family: {name}."]
         if marr_date:
@@ -618,7 +754,7 @@ class GedcomExtractor(KGExtractor):
 
         birth = _first_event(ind, ("BIRT", "BAPM", "CHR"))
         death = _first_event(ind, ("DEAT", "BURI"))
-        occu = ind.sub_tag_value("OCCU")
+        occu = self._public(ind.sub_tag_value("OCCU"))
         father = ind.father
         mother = ind.mother
 
@@ -635,8 +771,8 @@ class GedcomExtractor(KGExtractor):
         spouses = self._spouse_phrases(ind, xref)
         if spouses:
             lines.append("Spouse(s): " + "; ".join(spouses) + ".")
-        note = ind.sub_tag_value("NOTE")
-        if note and not self.names_living_person(note):
+        note = self._public(ind.sub_tag_value("NOTE"), tag="NOTE")
+        if note:
             lines.append(f"Notes: {note}")
 
         metadata: dict[str, Any] = {"gedcom_xref": xref}
@@ -646,8 +782,8 @@ class GedcomExtractor(KGExtractor):
             metadata["surname"] = surname
         metadata.update(
             person_temporal_keys(
-                birth.sub_tag_value("DATE") if birth else None,
-                death.sub_tag_value("DATE") if death else None,
+                self._public(birth.sub_tag_value("DATE")) if birth else None,
+                self._public(death.sub_tag_value("DATE")) if death else None,
                 recorded_at=recorded_at,
             )
         )
@@ -709,8 +845,7 @@ class GedcomExtractor(KGExtractor):
             metadata=metadata,
         )
 
-    @staticmethod
-    def _event_sentence(verb: str, ev: Any) -> str:
+    def _event_sentence(self, verb: str, ev: Any) -> str:
         """Render one line of a person's summary, e.g. ``"Born 1820 in Yorkshire."``.
 
         :param verb: The lead word, e.g. ``"Born"``/``"Died"``.
@@ -718,8 +853,8 @@ class GedcomExtractor(KGExtractor):
         :return: A single sentence, date and place included where present.
         """
         bits = [verb]
-        date = ev.sub_tag_value("DATE")
-        place = ev.sub_tag_value("PLAC")
+        date = self._public(ev.sub_tag_value("DATE"))
+        place = self._public(ev.sub_tag_value("PLAC"))
         if date:
             bits.append(str(date))
         if place:
@@ -748,7 +883,7 @@ class GedcomExtractor(KGExtractor):
                 continue
             living = self.is_living(spouse)
             marr = None if living else fam.sub_tag("MARR")
-            md = marr.sub_tag_value("DATE") if marr else None
+            md = self._public(marr.sub_tag_value("DATE")) if marr else None
             phrase = LIVING_NAME if living else spouse.name.format()
             if md:
                 phrase += f", married {md}"
@@ -794,9 +929,9 @@ class GedcomExtractor(KGExtractor):
         suffix = f":{tag}" if ordinal == 1 else f":{tag}:{ordinal}"
         event_id = f"event:{owner_xref}{suffix}"
         line = gedcom.line_of(ev.offset)
-        date_val = ev.sub_tag_value("DATE")
-        place = ev.sub_tag_value("PLAC")
-        note = ev.sub_tag_value("NOTE")
+        date_val = self._public(ev.sub_tag_value("DATE"))
+        place = self._public(ev.sub_tag_value("PLAC"))
+        note = self._public(ev.sub_tag_value("NOTE"), tag="NOTE")
 
         label = _EVENT_LABELS.get(tag, tag.title())
         parts = [label]
@@ -807,7 +942,7 @@ class GedcomExtractor(KGExtractor):
         name = " ".join(parts)
 
         docstring_lines = [name]
-        if note and not self.names_living_person(note):
+        if note:
             docstring_lines.append(str(note))
 
         metadata: dict[str, Any] = {"gedcom_tag": tag}
