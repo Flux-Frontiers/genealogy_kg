@@ -1,41 +1,44 @@
-# Release Notes -- v0.10.0
+# Release Notes -- v0.11.0
 
-> Released: 2026-12-19
+> Released: 2026-12-26
 
-GenealogyKG 0.10.0 ships `genkg` as a Claude Code plugin and closes four gaps
-through which details of living people could still reach a reader. Rebuild
-any store built by 0.9.0 or earlier.
+GenealogyKG 0.11.0 hides text that names a living person by less than their
+full recorded name, in every field of a GEDCOM file. Rebuild any store built
+by 0.10.0 or earlier.
 
 ## What changed
 
-**The `genkg` plugin.** The `plugin/` folder holds a skill, the MCP server
-definition and a wrapper that runs the global `genkg` tool. Install it from
-the Flux-Frontiers marketplace with `/plugin marketplace add
-Flux-Frontiers/KGRAG` and `/plugin install genkg@flux-frontiers`. The README
-and `docs/USAGE.md` now install `genkg` with `uv tool install genealogy-kg`,
-the copy the plugin runs.
+**More ways of naming a living person are caught.** A surname together with a
+first name, middle initials, a nickname, a recorded married name or a
+husband's surname now counts, in either order. The check covers places,
+occupations, date phrases, source titles, citations, addresses and custom
+tags as well as notes. A value that names a living person is left out of the
+graph, of `pack` and of both exports.
 
-**Living people stay out of packs and exports.** A family with a living
-spouse no longer exposes its marriage record lines through `pack` or
-`export-swift`. A note that names a living person is left out of node
-summaries, packs and both exports; the exports used to stop on such a note
-and now drop it and continue. `genkg build --no-wipe` rebuilds in full when
-the privacy settings changed or the store holds unredacted data about a
-person now treated as living.
+**What is still not caught.** A first name, nickname or surname alone is not
+matched, nor is a name that could also mean someone who is not living. A
+living person recorded by one word only is matched in notes, not in other
+fields, where the word is more often a place or another surname.
 
-**Reading a store never creates one.** Commands that read a store, and the
-snapshot commands, exit with an error on an unbuilt folder instead of
-leaving an empty `graph.sqlite` behind.
+**The store's cutoff holds.** `pack` and the exports apply the living-person
+settings the store was built with wherever those are stricter than the
+current ones. A cutoff passed only to the build used to be forgotten.
 
-**Dependencies.** Requires kgmodule-utils 0.37.0. The lock carries kg-rag
-0.26.0 for the `adapter` extra.
+**Web export.** When a person's record leaves lines out, `numbers` gives the
+line number of each line kept, so a reader can number them correctly.
+
+**Codex and dependencies.** The `genkg` plugin also installs in Codex.
+Requires kgmodule-utils 0.40.0, with which the MCP server starts in a project
+that has no store and answers each call with an error until one is built. The
+lock is refreshed for security fixes.
 
 ## Upgrading
 
-Rebuild existing stores with `genkg build --source <file>.ged`. A store
-built by 0.9.0 or earlier keeps notes that name living people and the
-marriage line numbers of families with a living spouse until it is
-rebuilt.
+Rebuild existing stores with `genkg build --source <file>.ged`, then run any
+web or app export again. `genkg build --no-wipe` also rebuilds in full when
+the store predates these rules. On very large files, collecting living
+people's names takes longer than before: about 25 seconds, up from 15, for a
+48 MB file.
 
 ---
 
