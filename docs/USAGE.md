@@ -407,8 +407,10 @@ which is generated from the server. Remove any `genkg` entry from the
 project's `.mcp.json`, or Claude Code starts the server twice.
 
 The plugin serves one store: `.genealogykg/` at the root of the open project.
-The server does not start in a project that has no `.genealogykg/graph.sqlite`,
-so run `genkg build --source family.ged` there first. In a clone of this
+In a project with no `.genealogykg/graph.sqlite`, the server creates no files
+and each tool call returns an error until you run
+`genkg build --source family.ged` there, unless `GENKG_REPO` names a project
+to use instead. In a clone of this
 repository, the plugin looks for a store at the repository root, not in the
 trees under `corpora/entries/`.
 
@@ -416,6 +418,14 @@ The plugin serves that store as the project built it. The
 `living_cutoff_years` and `unknown_birth_policy` settings in the project's
 `pyproject.toml` at build time decide who is redacted, and the plugin adds no
 filter of its own. See [Living-person privacy](#living-person-privacy).
+
+The same plugin installs in Codex, where it forwards `GENKG_REPO`,
+`KG_EMBED_DEVICE` and `KGRAG_MODEL_DIR` from your environment:
+
+```bash
+codex plugin marketplace add Flux-Frontiers/KGRAG
+codex plugin add genkg@flux-frontiers
+```
 
 To regenerate the plugin's files after you change a tool, run
 `genkg mcp --write-plugin plugin` from the repository root;

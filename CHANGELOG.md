@@ -7,11 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-26
+
 ### Added
 
 - **The web export numbers a clipped record's lines.** When a person's
   `record` leaves lines out, `numbers` gives the line number of each line
   kept. A whole record has no `numbers`.
+- **The `genkg` plugin also installs in Codex.** It forwards `GENKG_REPO`,
+  `KG_EMBED_DEVICE` and `KGRAG_MODEL_DIR` to the server, which Codex would
+  otherwise start without them.
+
+### Changed
+
+- **Requires kgmodule-utils 0.40.0**, for the generated Codex files; the
+  `viz` and `viz3d` extras take the same floor. With it, the MCP server
+  starts in a project with no store, creates no files, and answers each tool
+  call with an error until one is built. `GENKG_REPO` can name a project to
+  use instead.
+- **The whole lock is refreshed**, for security fixes in pyjwt, urllib3 and
+  transformers. It carries kg-rag 0.29.0 for the `adapter` extra. Pillow
+  13.0.0 has one open advisory, CVE-2026-137940, with no fixed release yet.
 
 ### Fixed
 
