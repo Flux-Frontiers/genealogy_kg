@@ -189,20 +189,18 @@ async def test_malformed_input_is_a_tool_error_not_a_crash(
 # ---------------------------------------------------------------------------
 
 
-async def test_query_and_stats_against_an_empty_store(tmp_path: Path) -> None:
+def test_query_and_stats_against_an_empty_store(tmp_path: Path) -> None:
+    """A GEDCOM with no people builds, and the graph answers with nothing.
+
+    Asked directly, not over MCP: from kgmodule-utils 0.41 the server refuses
+    to serve an empty graph, which is tested there.
+    """
     empty_ged = tmp_path / "empty.ged"
     empty_ged.write_text("0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n0 TRLR\n")
     GenealogyKG(repo_root=tmp_path, sources=[Path("empty.ged")]).build(wipe=True)
-    kg = GenealogyKG(repo_root=tmp_path)
-
-    async with _session(kg) as session:
-        query_result = await session.call_tool("query", {"q": "anyone", "k": 5})
-        assert not query_result.isError
-        assert json.loads(_text(query_result))["nodes"] == []
-
-        stats_result = await session.call_tool("stats", {})
-        assert not stats_result.isError
-        assert json.loads(_text(stats_result))["nodes"]["total"] == 0
+    with GenealogyKG(repo_root=tmp_path) as kg:
+        assert kg.query("anyone", k=5).nodes == []
+        assert kg.stats()["nodes"]["total"] == 0
 
 
 # ---------------------------------------------------------------------------
