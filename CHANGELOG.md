@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The lock carries kgmodule-utils 0.41.0 and kg-rag 0.30.0.
+
 ## [0.11.0] - 2026-12-26
 
 ### Added

@@ -1670,15 +1670,15 @@ torch = ["torch"]
 
 [[package]]
 name = "kg-rag"
-version = "0.29.0"
+version = "0.30.0"
 description = "Orchestration layer for the KGRAG(tm) components."
 optional = true
 python-versions = "<3.14,>=3.12"
 groups = ["main"]
 markers = "extra == \"adapter\""
 files = [
-    {file = "kg_rag-0.29.0-py3-none-any.whl", hash = "sha256:3663247b5d7e3471cfb0d1849d814998c9b54fcd2a6215d203b845da7eca9807"},
-    {file = "kg_rag-0.29.0.tar.gz", hash = "sha256:e509f4fade97df79156a62f64f36736bcb7ea7e43d5bb79e7eaec21055516b26"},
+    {file = "kg_rag-0.30.0-py3-none-any.whl", hash = "sha256:b60fbf160c61b16548bf3a1d43713438957f344b442059d05ce0d8c062de7fec"},
+    {file = "kg_rag-0.30.0.tar.gz", hash = "sha256:22e4c3f3646dfc71a161c619a4fa3d80b77d56f27afd44a4ae2eb62403223473"},
 ]
 
 [package.dependencies]
@@ -1691,15 +1691,16 @@ torch = ">=2.5.1"
 
 [package.extras]
 agent = ["agent-kg (>=0.17.0)"]
-all = ["PyQt5 (>=5.15.0)", "agent-kg (>=0.17.0)", "anthropic (>=2.0.0)", "connectome-kg (>=0.11.0)", "diary-kg (>=0.105.0)", "doc-kg (>=0.31.0)", "firecrawl-anydoc (>=0.1.9)", "ftree-kg (>=0.21.0)", "genealogy-kg (>=0.9.0)", "httpx (>=0.27.0)", "imagewright (>=0.2.0)", "markdown (>=3.6)", "memory-kg (>=0.14.0)", "openai (>=1.30.0)", "pandas (>=2.0.0)", "param (>=2.0.0)", "pillow (>=13.0.0)", "plotly (>=5.14.0)", "pycode-kg (>=0.31.0)", "pymupdf (>=2.0)", "pyvis (>=0.3.2)", "pyvista (>=0.44.0)", "pyvistaqt (>=0.11.0)", "streamlit (>=1.35.0)", "swift-kg (>=0.6.0)", "trame-vtk (>=2.0.0)", "tscode-kg (>=0.9.0)", "vault-kg (>=0.6.1)"]
+all = ["PyQt5 (>=5.15.0)", "agent-kg (>=0.17.0)", "anthropic (>=2.0.0)", "connectome-kg (>=0.11.0)", "diary-kg (>=0.105.0)", "doc-kg (>=0.31.0)", "firecrawl-anydoc (>=0.1.9)", "ftree-kg (>=0.21.0)", "genealogy-kg (>=0.11.0)", "httpx (>=0.27.0)", "imagewright (>=0.2.0)", "markdown (>=3.6)", "memory-kg (>=0.14.0)", "metabo-kg (>=0.18.1)", "openai (>=1.30.0)", "pandas (>=2.0.0)", "param (>=2.0.0)", "pillow (>=13.0.0)", "plotly (>=5.14.0)", "pycode-kg (>=0.31.0)", "pymupdf (>=2.0)", "pyvis (>=0.3.2)", "pyvista (>=0.44.0)", "pyvistaqt (>=0.11.0)", "streamlit (>=1.35.0)", "swift-kg (>=0.6.0)", "trame-vtk (>=2.0.0)", "tscode-kg (>=0.9.0)", "vault-kg (>=0.6.1)"]
 connectome = ["connectome-kg (>=0.11.0)"]
 diary = ["diary-kg (>=0.105.0)"]
 filetree = ["ftree-kg (>=0.21.0)"]
-genealogy = ["genealogy-kg (>=0.9.0)"]
+genealogy = ["genealogy-kg (>=0.11.0)"]
 imagine = ["imagewright (>=0.2.0)", "kgmodule-utils[synthesis] (>=0.37.0)"]
 imagine-local = ["imagewright (>=0.2.0)", "mflux (>=0.24.0)"]
 ingest = ["kgmodule-utils[ingest] (>=0.37.0)"]
 kg = ["doc-kg (>=0.31.0)", "memory-kg (>=0.14.0)", "pycode-kg (>=0.31.0)"]
+meta = ["metabo-kg (>=0.18.1)"]
 qt = ["PyQt5 (>=5.15.0)"]
 swift = ["swift-kg (>=0.6.0)"]
 typescript = ["tscode-kg (>=0.9.0)"]
@@ -1710,14 +1711,14 @@ viz3d = ["PyQt5 (>=5.15.0)", "markdown (>=3.6)", "param (>=2.0.0)", "pyvista (>=
 
 [[package]]
 name = "kgmodule-utils"
-version = "0.40.0"
+version = "0.41.0"
 description = "Shared types, graph store, semantic index, and pipeline base for the KGModule SDK"
 optional = false
 python-versions = "<3.14,>=3.12"
 groups = ["main"]
 files = [
-    {file = "kgmodule_utils-0.40.0-py3-none-any.whl", hash = "sha256:e4bcd06e787c25c4cbdeeaa498eb0655b5bb89d6dad385f839819a5cecf8277a"},
-    {file = "kgmodule_utils-0.40.0.tar.gz", hash = "sha256:67e19182d414da8002e37fa8c267d7f7950234102927e88e6dec3a51e90860a3"},
+    {file = "kgmodule_utils-0.41.0-py3-none-any.whl", hash = "sha256:6ffff3781feb2b836adc385556d8fcd56e25305eb60f03ac27be29a1d49bdb53"},
+    {file = "kgmodule_utils-0.41.0.tar.gz", hash = "sha256:3540b592035e7aac3f01f4d6c21ae88433e0b0846bbfe32911404c24ad441941"},
 ]
 
 [package.dependencies]
