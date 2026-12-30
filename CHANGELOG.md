@@ -9,7 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The lock carries kgmodule-utils 0.41.0 and kg-rag 0.30.0.
+- **Requires kgmodule-utils 0.41.0**, for `is_built()`; the `viz` and `viz3d`
+  extras take the same floor. The lock carries kg-rag 0.30.1 and quiltwright
+  0.17.1.
+
+### Fixed
+
+- **An empty store no longer counts as built.** An interrupted build leaves a
+  `graph.sqlite` with no nodes. Commands that read it now stop with `No graph
+  at ...`, `genkg status` says no store is built, and `genkg corpus ingest`
+  builds the entry instead of skipping it.
 
 ## [0.11.0] - 2026-12-26
 

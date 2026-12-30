@@ -21,6 +21,8 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from kg_utils.store import graph_is_built
+
 from genealogy_kg.module import GenealogyKG
 
 if TYPE_CHECKING:
@@ -59,8 +61,8 @@ class EntryMeta:
 
     @property
     def has_kg(self) -> bool:
-        """Whether this entry's graph has been built."""
-        return (self.store_dir / "graph.sqlite").exists()
+        """Whether this entry's graph has been built; an empty one has not."""
+        return graph_is_built(self.store_dir / "graph.sqlite")
 
 
 @dataclass
@@ -343,7 +345,7 @@ def register_entry(
         kind=KGKind.GENEALOGY,
         repo_path=meta.entry_dir,
         venv_path=meta.entry_dir / ".venv",
-        sqlite_path=sqlite if sqlite.exists() else None,
+        sqlite_path=sqlite if meta.has_kg else None,
         vectors_path=vectors if vectors.exists() else None,
         tags=[meta.genre, date.today().isoformat()],
     )

@@ -22,6 +22,7 @@ from genealogy_kg.corpus import (
     scan_corpus,
     survey,
 )
+from genealogy_kg.module import GenealogyKG
 
 FIXTURE_GED = Path(__file__).resolve().parent / "fixtures" / "sample.ged"
 
@@ -115,6 +116,19 @@ def test_build_entry_skips_when_already_built(tmp_path: Path) -> None:
     status = build_entry(meta)
 
     assert status == "skipped"
+
+
+def test_build_entry_builds_over_an_empty_store(tmp_path: Path) -> None:
+    """An interrupted build leaves a graph file with no nodes; it must not be skipped."""
+    _make_corpus(tmp_path, {"samples": ["bach"]})
+    meta = scan_corpus(tmp_path)["samples"][0]
+    with GenealogyKG(meta.entry_dir) as kg:
+        kg.store.write([], [], wipe=True)
+        assert kg.db_path.exists()
+    assert meta.has_kg is False
+
+    assert build_entry(meta) == "built"
+    assert meta.has_kg is True
 
 
 def test_build_entry_force_rebuilds(tmp_path: Path) -> None:

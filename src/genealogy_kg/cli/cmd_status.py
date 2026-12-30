@@ -61,7 +61,7 @@ def _print_store_status(repo: str, db: str | None) -> None:
         sources = kg.sources if kg.sources is not None else load_sources(repo_root)
         source_line = "Sources: " + (", ".join(str(s) for s in sources) or "(none configured)")
 
-        if not kg.db_path.exists():
+        if not kg.is_built():
             click.echo(f"No store built yet at {kg.db_path}")
             click.echo(source_line)
             return

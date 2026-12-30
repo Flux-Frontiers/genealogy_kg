@@ -89,24 +89,23 @@ def open_kg(
     options, for use as ``with open_kg(...) as kg:`` so ``close()`` always
     runs -- ``GenealogyKG`` is a context manager via its ``KGModule`` base.
 
-    Reading a store creates its SQLite file, so a command that reads must
-    not get as far as that in a folder that was never built: the empty file
-    it leaves looks like a built store to everything after it.
+    A graph with no nodes, which an interrupted build leaves behind, is
+    refused like a missing one.
 
     :param repo: Repository root, matching :data:`repo_option`.
     :param db: SQLite graph path override, or ``None`` for the default.
     :param vectors: sqlite-vec store path override, or ``None`` for the default.
-    :param must_exist: Refuse a store with no graph file. Pass ``False`` only
+    :param must_exist: Refuse a store with no graph, or an empty one. Pass ``False`` only
         to report on a store that may not be built yet.
     :return: A new, unopened ``GenealogyKG`` instance.
-    :raises click.ClickException: If ``must_exist`` and there is no graph file.
+    :raises click.ClickException: If ``must_exist`` and the graph is missing or empty.
     """
     kg = GenealogyKG(
         repo_root=Path(repo).resolve(),
         db_path=Path(db) if db else None,
         vectors_path=Path(vectors) if vectors else None,
     )
-    if must_exist and not kg.db_path.exists():
+    if must_exist and not kg.is_built():
         raise click.ClickException(
             f"No graph at {kg.db_path}. Build it first with "
             "'genkg build --source <file.ged>', or point --repo/--db at a built store."
