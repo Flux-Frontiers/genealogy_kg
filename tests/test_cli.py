@@ -166,6 +166,22 @@ def test_reading_an_unbuilt_folder_fails_and_creates_nothing(
     assert [p.name for p in tmp_path.iterdir()] == ["unbuilt"]
 
 
+@pytest.mark.parametrize("args", [["ancestors", "I1"], ["query", "ironmonger"], ["analyze"]])
+def test_reading_an_empty_store_fails(tmp_path: Path, args: list[str]) -> None:
+    """An interrupted build leaves a graph file with no nodes; that is not a built store."""
+    with GenealogyKG(tmp_path) as kg:
+        kg.store.write([], [], wipe=True)
+        assert kg.db_path.exists()
+
+    result = CliRunner().invoke(cli, [*args, "--repo", str(tmp_path)])
+    assert result.exit_code != 0, result.output
+    assert "No graph at" in result.output
+
+    status = CliRunner().invoke(cli, ["status", "--repo", str(tmp_path)])
+    assert status.exit_code == 0, status.output
+    assert "No store built yet" in status.output
+
+
 @pytest.mark.parametrize(
     "args", [["list"], ["show", "nope"], ["diff", "a", "b"]], ids=lambda a: a[0]
 )

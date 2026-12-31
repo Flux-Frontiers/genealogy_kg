@@ -60,8 +60,9 @@ a person the build now treats as living. See
 Every command that reads a store (`query`, `pack`, `ancestors`,
 `descendants`, `analyze`, `viz`, `quilt`, `viz3d`, `export-web`,
 `export-swift` and `snapshot save`) exits with `No graph at ...` in a folder
-that has no `graph.sqlite`, and creates nothing there. `genkg status`
-reports the folder as not built.
+that has no `graph.sqlite`, or only an empty one, and creates nothing there.
+`genkg status` reports the folder as not built, and `genkg corpus ingest`
+builds it.
 
 `*.ged` is gitignored everywhere except `tests/fixtures/` and
 `corpora/entries/` (see [The curated corpus](#the-curated-corpus) below) --
